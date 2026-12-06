@@ -75,6 +75,26 @@ check(JSON.stringify((await as('asha', `select public.friends_progress() r`)).ro
 check((await as('bilal', `select public.share_with('asha@gmail.com') r`)).rows[0].r === 'accepted', 'Bilal shares back: accepted immediately');
 check((await as('asha', `select public.friends_progress() r`)).rows[0].r.length === 1, 'now Asha sees Bilal');
 
+// Notes: private by default, shared only when Asha turns sharing on, never private ones
+await db.exec(`reset role`);
+await db.exec(fs.readFileSync(new URL('../supabase/migration_006_notes.sql', import.meta.url), 'utf8')); // re-run is safe
+await as('asha', `insert into public.notes (client_id, session_id, task_id, task_name, body, private) values
+  ('n1', 's2', 't-py', 'Python', 'Loops and functions, chapter 4', false),
+  ('n2', 's2', 't-py', 'Python', 'Felt sleepy, need more coffee', true)`);
+check((await as('asha', `select count(*)::int n from public.notes`)).rows[0].n === 2, 'Asha can read her own notes');
+check((await as('bilal', `select count(*)::int n from public.notes`)).rows[0].n === 0, "Bilal can't read Asha's notes table directly");
+prog = (await as('bilal', `select public.friends_progress() r`)).rows[0].r;
+check(prog[0].sharesNotes === false && prog[0].notes.length === 0, 'notes are not shared by default');
+await as('asha', `select public.set_share_notes(true)`);
+prog = (await as('bilal', `select public.friends_progress() r`)).rows[0].r;
+check(prog[0].sharesNotes === true && prog[0].notes.length === 1 && prog[0].notes[0].body.startsWith('Loops'), 'with sharing on, friends see non-private notes only');
+check(JSON.stringify((await as('chetan', `select public.friends_progress() r`)).rows[0].r) === '[]', 'non-friends still see nothing');
+await as('bilal', `select public.set_share_notes(false)`);
+check((await as('bilal', `select public.friends_progress() r`)).rows[0].r[0].sharesNotes === true, "Bilal's switch doesn't change Asha's");
+check(!!(await err('bilal', `update public.notes set body = 'hacked' where client_id = 'n1'`)) ||
+      (await as('asha', `select body from public.notes where client_id = 'n1'`)).rows[0].body.startsWith('Loops'), "Bilal can't edit Asha's notes");
+check(!!(await err(null, `select public.set_share_notes(true)`)), 'anonymous users cannot change sharing');
+
 // Flow 2: Chetan asks to see Asha -> Asha approves
 check((await as('chetan', `select public.ask_to_see('asha@gmail.com') r`)).rows[0].r === 'pending', 'Chetan asks to see Asha: pending');
 ashaShares = (await as('asha', `select public.my_shares() r`)).rows[0].r;
@@ -115,6 +135,7 @@ check(/time zone/.test(await err('asha', `select public.set_my_timezone('Mars/Ba
 await as('asha', `select public.delete_my_account()`);
 check((await db.query(`select count(*)::int n from public.shares where owner_email = 'asha@gmail.com' or viewer_email = 'asha@gmail.com'`)).rows[0].n === 0, "deleting Asha's account removes her shares");
 check(JSON.stringify((await as('bilal', `select public.friends_progress() r`)).rows[0].r) === '[]', 'Bilal no longer sees Asha');
+check((await db.query(`select count(*)::int n from public.notes where user_id = '${U.asha}'`)).rows[0].n === 0, "deleting Asha's account deletes her notes");
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL SQL TESTS PASSED');
 process.exit(fails ? 1 : 0);
