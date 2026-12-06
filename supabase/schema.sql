@@ -1,0 +1,67 @@
+-- Focus Bubbles database schema for Supabase.
+-- To run it: Supabase dashboard -> SQL Editor -> New query -> paste this file -> Run.
+-- It is safe to run more than once.
+
+-- 1) One profile row per user (plan is ready for paid tiers later)
+create table if not exists public.profiles (
+  id          uuid primary key references auth.users (id) on delete cascade,
+  email       text,
+  full_name   text,
+  avatar_url  text,
+  plan        text not null default 'free' check (plan in ('free', 'pro')),
+  created_at  timestamptz not null default now()
+);
+
+-- 2) Every completed timer session (= one bubble)
+create table if not exists public.sessions (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  task          text not null check (char_length(task) between 1 and 40),
+  minutes       integer not null check (minutes between 1 and 240),
+  completed_at  timestamptz not null,
+  created_at    timestamptz not null default now(),
+  client_id     text,                         -- id made on the device, prevents duplicates on retry
+  unique (user_id, client_id)
+);
+
+create index if not exists sessions_user_time_idx on public.sessions (user_id, completed_at desc);
+
+-- 3) Row Level Security: each user can only see and change their own rows
+alter table public.profiles enable row level security;
+alter table public.sessions enable row level security;
+
+drop policy if exists "profiles: read own"   on public.profiles;
+create policy "profiles: read own" on public.profiles for select using (auth.uid() = id);
+-- No update policy on purpose: users can't change their own plan. Plans are changed
+-- only by the server (later, by the payment webhook using the service key).
+
+drop policy if exists "sessions: read own"   on public.sessions;
+drop policy if exists "sessions: insert own" on public.sessions;
+drop policy if exists "sessions: delete own" on public.sessions;
+create policy "sessions: read own"   on public.sessions for select using (auth.uid() = user_id);
+create policy "sessions: insert own" on public.sessions for insert with check (auth.uid() = user_id);
+create policy "sessions: delete own" on public.sessions for delete using (auth.uid() = user_id);
+
+-- 4) Create a profile automatically when someone signs up (Google login fills name + photo)
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, email, full_name, avatar_url)
+  values (
+    new.id,
+    new.email,
+    new.raw_user_meta_data ->> 'full_name',
+    new.raw_user_meta_data ->> 'avatar_url'
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
