@@ -25,10 +25,20 @@
 
   // ---------- Config / Supabase ----------
   const CFG = window.FOCUS_CONFIG || {};
+  // Running inside the Android app (Capacitor) or in a normal browser?
+  const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const Native = NATIVE ? (window.Capacitor.Plugins || {}) : {};
+  const APP_SCHEME_CALLBACK = 'app.deepdots://login-callback';
   const CLOUD_READY = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
   const sb = CLOUD_READY
     ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          // In the app, Google sign-in comes back as a deep link with a one-time code (PKCE).
+          detectSessionInUrl: !NATIVE,
+          flowType: NATIVE ? 'pkce' : 'implicit',
+        },
       })
     : null;
 
@@ -506,6 +516,7 @@
 
   async function signInWithGoogle() {
     if (!sb) return;
+    if (NATIVE) return nativeSignIn();
     el.googleBtn.disabled = true;
     const { error } = await sb.auth.signInWithOAuth({
       provider: 'google',
@@ -852,6 +863,7 @@
     else save(KEY_TIMER_CLEARED, Date.now());
     save(KEY_TIMER, timer);
     pushTimer();
+    syncNativeAlarm();
   }
 
   let pushingTimer = Promise.resolve();
@@ -905,6 +917,7 @@
         save(KEY_TIMER, null);
         cancelAlarm();
         stopLoop();
+        syncNativeAlarm();
         renderAll();
         toast('The timer was stopped on another device.');
       } else {
@@ -926,6 +939,7 @@
     if (r.status === 'running') timer.endAt = Date.parse(r.end_at);
     else timer.remainingMs = r.remaining_ms;
     save(KEY_TIMER, timer);
+    syncNativeAlarm();
     prefs.taskId = timer.taskId;
     save(KEY_PREFS, prefs);
     if (timer.status === 'running') {
@@ -941,6 +955,7 @@
 
   function startTimerFor(task, minutes) {
     unlockAudio();
+    if (NATIVE) ensureNativeAlarmPermissions();
     const durationMs = minutes * 60000;
     setTimer({ id: newId(), status: 'running', taskId: task.id, taskName: task.name, durationMs, endAt: Date.now() + durationMs });
     scheduleAlarm(timer.endAt);
@@ -1085,6 +1100,7 @@
   function closeEndSheet() {
     cancelAlarm();
     el.alarmSheet.classList.add('hidden');
+    if (NATIVE && Native.LocalNotifications) Native.LocalNotifications.removeAllDeliveredNotifications().catch(() => {});
   }
   el.alarmRestart.addEventListener('click', () => {
     const s = endSession;
@@ -1632,6 +1648,7 @@
 
   // ---------- Export / delete ----------
   function download(filename, text, type) {
+    if (NATIVE) { nativeShareFile(filename, text); return; }
     const blob = new Blob([text], { type });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1691,6 +1708,7 @@
     save(KEY_TIMER, null);
     cancelAlarm();
     stopLoop();
+    syncNativeAlarm();
   }
 
   function deleteGuestData() {
@@ -2047,6 +2065,7 @@
   el.copyInvite.addEventListener('click', async () => {
     const text = "I'm tracking my focus time on Deepdots. Join me, then we can see each other's progress: https://deepdots.netlify.app";
     try {
+      if (NATIVE && Native.Share) { await Native.Share.share({ title: 'Deepdots', text, dialogTitle: 'Invite a friend' }); return; }
       if (navigator.share) { await navigator.share({ title: 'Deepdots', text }); return; }
       await navigator.clipboard.writeText(text);
       toast('Invite message copied. Paste it in WhatsApp or email.');
@@ -2054,6 +2073,158 @@
   });
   el.friendsRefresh.addEventListener('click', () => loadFriends());
   el.friendsSignIn.addEventListener('click', signInWithGoogle);
+
+
+  // ---------- Android app (Capacitor) ----------
+  // Everything here only runs inside the Android app; the website ignores it.
+  const ALARM_NOTIFICATION_ID = 7001;
+  const ALARM_CHANNEL = 'deepdots-alarm';
+  let channelReady = false;
+
+  async function nativeSignIn() {
+    el.googleBtn.disabled = true;
+    try {
+      const { data, error } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: APP_SCHEME_CALLBACK, skipBrowserRedirect: true },
+      });
+      if (error) throw error;
+      await Native.Browser.open({ url: data.url });
+    } catch (e) {
+      showAuth(`Sign-in failed: ${e.message || e}`);
+    } finally {
+      el.googleBtn.disabled = false;
+    }
+  }
+
+  async function handleAppUrl(url) {
+    if (!url || !url.startsWith(APP_SCHEME_CALLBACK)) return;
+    try { await Native.Browser.close(); } catch { /* already closed */ }
+    const u = new URL(url);
+    const hash = new URLSearchParams((u.hash || '').replace(/^#/, ''));
+    const problem = u.searchParams.get('error_description') || hash.get('error_description');
+    if (problem) { showAuth(`Sign-in failed: ${problem}`); return; }
+    const code = u.searchParams.get('code');
+    if (!code) return;
+    showView('loading');
+    const { data, error } = await sb.auth.exchangeCodeForSession(code);
+    if (error) { reportError('exchangeCodeForSession failed', error.message); showAuth(`Sign-in failed: ${error.message}`); return; }
+    if (data && data.session) enterCloud(data.session.user);
+  }
+
+  async function ensureNativeChannel() {
+    if (channelReady || !Native.LocalNotifications) return;
+    try {
+      await Native.LocalNotifications.createChannel({
+        id: ALARM_CHANNEL,
+        name: 'Timer alarm',
+        description: 'Rings when a focus session ends',
+        importance: 5,     // high: makes sound and pops up on screen
+        visibility: 1,     // show on the lock screen
+        vibration: true,
+        lights: true,
+        lightColor: '#6ea8ff',
+      });
+      channelReady = true;
+    } catch (e) { reportError('createChannel failed', e && e.message); }
+  }
+
+  // Asked once: permission to show notifications, and (Android 12+) to ring at the exact time.
+  async function ensureNativeAlarmPermissions() {
+    const LN = Native.LocalNotifications;
+    if (!LN) return;
+    try {
+      let perm = await LN.checkPermissions();
+      if (perm.display === 'prompt' || perm.display === 'prompt-with-rationale') perm = await LN.requestPermissions();
+      if (perm.display !== 'granted') {
+        if (!load('dd.notifyDeniedToast', false)) {
+          toast('Notifications are off, so the alarm can only ring while Deepdots is open.');
+          save('dd.notifyDeniedToast', true);
+        }
+        return;
+      }
+      syncNativeAlarm(); // permission may have just been given: schedule the running timer's alarm
+      if (LN.checkExactNotificationSetting) {
+        const exact = await LN.checkExactNotificationSetting();
+        if (exact.exact_alarm !== 'granted' && !load('dd.exactAsked', false)) {
+          save('dd.exactAsked', true);
+          toast('Allow "Alarms & reminders" so the alarm rings exactly on time.');
+          setTimeout(() => { LN.changeExactNotificationSetting().catch(() => {}); }, 1800);
+        }
+      }
+    } catch (e) { reportError('notification permission failed', e && e.message); }
+  }
+
+  // Keep the scheduled system notification in step with the running timer.
+  let alarmSyncChain = Promise.resolve();
+  function syncNativeAlarm() {
+    if (!NATIVE || !Native.LocalNotifications) return;
+    const t = timer;
+    alarmSyncChain = alarmSyncChain.then(async () => {
+      const LN = Native.LocalNotifications;
+      try {
+        await LN.cancel({ notifications: [{ id: ALARM_NOTIFICATION_ID }] });
+        if (!t || t.status !== 'running' || !(t.endAt > Date.now() + 1000)) return;
+        const perm = await LN.checkPermissions();
+        if (perm.display !== 'granted') return;
+        await ensureNativeChannel();
+        const minutes = Math.round(t.durationMs / 60000);
+        await LN.schedule({
+          notifications: [{
+            id: ALARM_NOTIFICATION_ID,
+            title: "Time's up! ⏰",
+            body: `${minutes} min of ${t.taskName || 'focus'} done. Tap to collect your dot.`,
+            schedule: { at: new Date(t.endAt), allowWhileIdle: true },
+            channelId: ALARM_CHANNEL,
+            smallIcon: 'ic_stat_deepdots',
+            iconColor: '#6ea8ff',
+            autoCancel: true,
+          }],
+        });
+      } catch (e) {
+        reportError('alarm notification failed', e && e.message);
+      }
+    });
+  }
+
+  async function nativeShareFile(filename, text) {
+    try {
+      const res = await Native.Filesystem.writeFile({ path: filename, data: text, directory: 'CACHE', encoding: 'utf8' });
+      await Native.Share.share({ title: filename, files: [res.uri], dialogTitle: 'Save or send your data' });
+    } catch (e) {
+      if (!/cancel/i.test(String(e && e.message))) toast("Couldn't export the file. Please try again.");
+    }
+  }
+
+  function applySystemBars() {
+    if (!NATIVE || !Native.SystemBars) return;
+    const light = document.documentElement.getAttribute('data-theme') === 'light';
+    Native.SystemBars.setStyle({ style: light ? 'LIGHT' : 'DARK' }).catch(() => {});
+  }
+
+  function anySheetOpen() {
+    return [el.alarmSheet, el.taskSheet, el.sheet, el.accountSheet].some((x) => !x.classList.contains('hidden'));
+  }
+
+  if (NATIVE) {
+    document.documentElement.classList.add('native');
+    if (Native.App) {
+      Native.App.addListener('appUrlOpen', (e) => handleAppUrl(e.url));
+      Native.App.addListener('backButton', () => {
+        if (!el.alarmSheet.classList.contains('hidden')) closeEndSheet();
+        else if (anySheetOpen()) closeSheets();
+        else if (mode && activeTab !== 'tasks') setTab('tasks');
+        else Native.App.minimizeApp();
+      });
+      Native.App.addListener('resume', () => {
+        onTick();
+        if (mode === 'cloud') { sync(); loadFriends({ quiet: true }); }
+      });
+    }
+    applySystemBars();
+    document.addEventListener('dd:theme', applySystemBars);
+    ensureNativeChannel();
+  }
 
   // ---------- Other sheets ----------
   let sheetSession = null;

@@ -64,7 +64,18 @@
             return { data: { subscription: { unsubscribe() {} } } };
           },
           async getSession() { return { data: { session: signed() ? { user: USER } : null } }; },
-          async signInWithOAuth() { localStorage.setItem('__mocksigned', '1'); location.reload(); return { error: null }; },
+          async signInWithOAuth(opts) {
+            if (opts && opts.options && opts.options.skipBrowserRedirect) {
+              localStorage.setItem('__oauthRedirect', opts.options.redirectTo);
+              return { data: { url: 'https://accounts.google.com/o/oauth2/auth?mock=1' }, error: null };
+            }
+            localStorage.setItem('__mocksigned', '1'); location.reload(); return { error: null };
+          },
+          async exchangeCodeForSession(code) {
+            if (code !== 'good-code') return { data: null, error: { message: 'bad code' } };
+            localStorage.setItem('__mocksigned', '1');
+            return { data: { session: { user: USER } }, error: null };
+          },
           async signOut() { localStorage.removeItem('__mocksigned'); listeners.forEach((cb) => cb('SIGNED_OUT', null)); return { error: null }; },
         },
         from: query,

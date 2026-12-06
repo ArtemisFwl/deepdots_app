@@ -1,0 +1,56 @@
+# Builds the Deepdots Android app (a debug APK you can install for testing)
+# every time the app code changes. Download it from the run's "Artifacts".
+name: Android app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "www/**"
+      - "android/**"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Capacitor
+        run: npm ci --no-audit --no-fund
+
+      - name: Copy the web app into the Android project
+        run: npx cap sync android
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "deepdots-${{ github.run_number }}-debug.apk"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: deepdots-android-debug-${{ github.run_number }}
+          path: deepdots-${{ github.run_number }}-debug.apk
+          retention-days: 30

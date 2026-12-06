@@ -10,6 +10,10 @@
   <meta property="og:description" content="A focus timer for anything you care about, with tasks, goals and progress. Free during beta.">
   <meta property="og:image" content="https://deepdots.netlify.app/icons/icon-512.png">
   <meta property="og:url" content="https://deepdots.netlify.app/">
+  <script>
+    // Inside the Android app, skip the landing page.
+    if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) location.replace('app.html');
+  </script>
   <script src="theme.js"></script>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">

@@ -1,0 +1,25 @@
+{
+  "name": "deepdots",
+  "version": "1.6.0",
+  "private": true,
+  "description": "Deepdots: a focus timer for anything. Web app (www/) + Android app (android/) built with Capacitor.",
+  "scripts": {
+    "sync": "cap sync android",
+    "open": "cap open android",
+    "vendor": "node -e \"require('fs').copyFileSync('node_modules/@supabase/supabase-js/dist/umd/supabase.js','www/vendor/supabase.js')\""
+  },
+  "dependencies": {
+    "@capacitor/android": "~8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "~8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/share": "^8.0.3",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@supabase/supabase-js": "2.120.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "~8.6.3"
+  }
+}

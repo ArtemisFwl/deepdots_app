@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Deepdots</string>
+    <string name="title_activity_main">Deepdots</string>
+    <string name="package_name">app.deepdots</string>
+    <string name="custom_url_scheme">app.deepdots</string>
+</resources>

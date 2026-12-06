@@ -16,6 +16,38 @@ MOCK = open(os.path.join(ROOT, 'mock_supabase.js')).read()
 CFG = "window.FOCUS_CONFIG={SUPABASE_URL:'https://example.supabase.co',SUPABASE_ANON_KEY:'test'};"
 failures = []
 
+# A stand-in for Capacitor inside the Android app: records every plugin call.
+NATIVE_STUB = """
+(() => {
+  window.__native = [];
+  const listeners = {};
+  window.__fire = (plugin, ev, data) => (listeners[plugin + ':' + ev] || []).forEach((f) => f(data));
+  const plugin = (name, impl = {}) => new Proxy(impl, {
+    get(target, method) {
+      if (method === 'addListener') return (ev, fn) => { (listeners[name + ':' + ev] ||= []).push(fn); return Promise.resolve({ remove() {} }); };
+      return async (arg) => {
+        window.__native.push([name + '.' + String(method), arg ? JSON.parse(JSON.stringify(arg, (k, v) => (v instanceof Date ? v.getTime() : v))) : null]);
+        return target[method] ? target[method](arg) : {};
+      };
+    },
+  });
+  let display = 'prompt';
+  window.Capacitor = {
+    isNativePlatform: () => true,
+    getPlatform: () => 'android',
+    Plugins: {
+      App: plugin('App'), Browser: plugin('Browser'), Share: plugin('Share'), SystemBars: plugin('SystemBars'),
+      Filesystem: plugin('Filesystem', { writeFile: () => ({ uri: 'file:///cache/export.csv' }) }),
+      LocalNotifications: plugin('LocalNotifications', {
+        checkPermissions: () => ({ display }),
+        requestPermissions: () => { display = 'granted'; return { display }; },
+        checkExactNotificationSetting: () => ({ exact_alarm: 'granted' }),
+      }),
+    },
+  };
+})();
+"""
+
 def check(cond, label):
     print(('PASS ' if cond else 'FAIL ') + label)
     if not cond:
@@ -36,7 +68,7 @@ async def new_page(browser, theme='dark'):
     page = await ctx.new_page()
     page.errors = []
     page.on('pageerror', lambda e: page.errors.append(str(e)))
-    await page.route('https://cdn.jsdelivr.net/**', lambda r: r.fulfill(body=MOCK, content_type='application/javascript'))
+    await page.route('**/vendor/supabase.js', lambda r: r.fulfill(body=MOCK, content_type='application/javascript'))
     await page.route('**/config.js', lambda r: r.fulfill(body=CFG, content_type='application/javascript'))
     return page
 
@@ -216,7 +248,37 @@ async def main():
         await gp.click('.tabbar button[data-tab=friends]'); await asyncio.sleep(0.2)
         check(await gp.is_visible('#friendsSignIn'), 'guests are asked to sign in to use Friends')
 
-        for page, label in [(lp, 'landing'), (pg, 'laptop'), (phone, 'phone'), (gp, 'guest')]:
+        # ---------- Android app (simulated: fake Capacitor plugins) ----------
+        ap = await new_page(b)
+        await ap.add_init_script(NATIVE_STUB)
+        await ap.goto(base + '/')
+        await asyncio.sleep(0.5)
+        check(ap.url.endswith('/app.html'), 'Android app skips the landing page')
+        await ap.click('#googleBtn'); await asyncio.sleep(0.3)
+        calls = await ap.evaluate('window.__native')
+        check(any(c[0] == 'Browser.open' for c in calls) and await ap.evaluate("localStorage.getItem('__oauthRedirect')") == 'app.deepdots://login-callback',
+              'Android sign-in opens the browser with the app return link')
+        await ap.evaluate("window.__fire('App', 'appUrlOpen', {url: 'app.deepdots://login-callback?code=good-code'})"); await asyncio.sleep(1.0)
+        check(await ap.is_visible('#appView'), 'returning from Google signs in to the app')
+        await ap.click('#emptyNewTask'); await ap.fill('#taskName', 'Coding'); await ap.click('#taskSave'); await asyncio.sleep(0.2)
+        await ap.locator('.task-card', has_text='Coding').click(); await ap.click('[data-min="25"]'); await ap.click('#startBtn'); await asyncio.sleep(0.5)
+        calls = await ap.evaluate('window.__native')
+        sched = [c for c in calls if c[0] == 'LocalNotifications.schedule']
+        check(any(c[0] == 'LocalNotifications.requestPermissions' for c in calls), 'Android asks for notification permission')
+        from datetime import datetime
+        at = datetime.fromisoformat(sched[-1][1]['notifications'][0]['schedule']['at'].replace('Z', '+00:00')).timestamp() if sched else 0
+        check(abs(at - (time.time() + 1500)) < 5, 'Android schedules the alarm notification for the end time')
+        check(sched and sched[-1][1]['notifications'][0]['channelId'] == 'deepdots-alarm', 'alarm uses the high-priority alarm channel')
+        await ap.click('#startBtn'); await asyncio.sleep(0.4)  # pause
+        calls = await ap.evaluate('window.__native')
+        check(calls[-1][0] == 'LocalNotifications.cancel', 'pausing cancels the scheduled alarm')
+        await ap.evaluate("window.__fire('App', 'backButton', {})"); await asyncio.sleep(0.2)
+        check(await ap.evaluate("document.querySelector('.tabbar button.active').dataset.tab") == 'tasks', 'Android back button goes back to Tasks')
+        await ap.click('#accountBtn'); await ap.click('#exportCsv'); await asyncio.sleep(0.3)
+        calls = await ap.evaluate('window.__native')
+        check(any(c[0] == 'Share.share' for c in calls), 'export uses the Android share sheet')
+
+        for page, label in [(lp, 'landing'), (pg, 'laptop'), (phone, 'phone'), (gp, 'guest'), (ap, 'android')]:
             errs = [e for e in page.errors if 'test boom' not in e]
             check(not errs, f'no page errors ({label}) {errs[:2]}')
         await b.close()

@@ -19,6 +19,9 @@ A simple study and work timer, built as a SaaS. Set a duration (for example 20 m
 - **Error reports:** JavaScript and sync errors go to the `client_errors` table, which only you can read in the dashboard.
 - **Installable PWA**, ready for Android with Capacitor.
 
+## Android app
+The same app runs on Android through **Capacitor** (`android/`, app id `app.deepdots`). GitHub builds a test APK on every change (**Actions → Android app → Artifacts**). See **[ANDROID.md](ANDROID.md)** for installing it, using Android Studio, and publishing on Google Play.
+
 ## Operations
 - **Tests:** browser tests with `pip install playwright && python -m playwright install --with-deps chromium && python tests/e2e.py`; database tests with `cd tests && npm install && node db_test.mjs` (in-memory Postgres). GitHub Actions runs them on every push (`.github/workflows/test.yml`).
 - **Keep-alive:** `.github/workflows/keep-alive.yml` calls the `keep_alive()` function every 2 days, so the free Supabase project isn't paused. You can run it by hand from the GitHub **Actions** tab.
@@ -34,7 +37,9 @@ time_tracker/
 │   ├── style.css
 │   ├── app.js            ← timer, sync, stats
 │   ├── config.js         ← your Supabase URL + anon key go here
+│   ├── vendor/supabase.js ← Supabase library (bundled, so the app works offline)
 │   ├── manifest.json, sw.js, icons/
+├── android/              ← Android app (Capacitor); see ANDROID.md
 ├── supabase/schema.sql   ← tables + security rules (run once in Supabase)
 ├── netlify.toml / vercel.json  ← hosting config (publish the www folder)
 └── README.md

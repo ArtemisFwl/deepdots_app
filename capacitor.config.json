@@ -1,0 +1,23 @@
+{
+  "appId": "app.deepdots",
+  "appName": "Deepdots",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0f1420"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "launchAutoHide": true,
+      "backgroundColor": "#0f1420",
+      "showSpinner": false
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_deepdots",
+      "iconColor": "#6ea8ff"
+    },
+    "SystemBars": {
+      "insetsHandling": "css"
+    }
+  }
+}
