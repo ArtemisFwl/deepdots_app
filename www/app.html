@@ -129,6 +129,13 @@
             <button id="stopBtn" class="btn save hidden">■ Stop &amp; save</button>
           </div>
           <button id="resetBtn" class="link-btn discard-btn hidden">Discard this session</button>
+          <div class="session-notes hidden" id="sessionNotes">
+            <div class="session-notes-head">
+              <span>Notes this session</span>
+              <button class="btn ghost mini" id="addTimerNote">📝 Add note</button>
+            </div>
+            <div class="note-list" id="sessionNoteList"></div>
+          </div>
         </section>
 
         <section class="card">
@@ -190,9 +197,27 @@
 
         <section class="card">
           <h2 class="card-title">Who can see your progress</h2>
+          <label class="switch-row">
+            <span><strong>Let friends see my notes</strong><small>Friends who can see your progress will also see today's notes. Notes marked 🔒 Private are never shown.</small></span>
+            <input type="checkbox" id="shareNotesToggle" role="switch">
+          </label>
           <div class="request-list" id="viewersList"></div>
           <p class="empty hidden" id="viewersEmpty">Nobody yet. Use "Share my progress" above.</p>
         </section>
+      </div>
+    </div>
+
+    <!-- NOTES TAB -->
+    <div id="notesTab" class="tab hidden">
+      <div class="section-head list-head">
+        <h2 class="page-title">Notes</h2>
+        <button class="btn primary small" id="newNoteBtn">+ New note</button>
+      </div>
+      <input class="text-input" id="noteSearch" type="search" placeholder="Search notes" autocomplete="off">
+      <div class="chips note-filters" id="noteFilters"></div>
+      <div id="notesList"></div>
+      <div class="empty-card hidden" id="notesEmpty">
+        <p>Your notes show up here, tagged with their task. Add one while the timer runs (📝 Add note), or tap any dot later.</p>
       </div>
     </div>
 
@@ -248,6 +273,10 @@
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 13.6c2.6.2 4.5 2 4.5 4.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       Friends
     </button>
+    <button data-tab="notes">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 3h9l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 11h7M9 15h7M9 7h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      Notes
+    </button>
     <button data-tab="stats">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       Stats
@@ -282,6 +311,31 @@
     </form>
   </div>
 
+  <!-- Note create / edit sheet -->
+  <div class="sheet-backdrop hidden" id="noteSheet">
+    <form class="sheet left" id="noteForm" role="dialog" aria-modal="true" autocomplete="off">
+      <h3 id="noteSheetTitle">New note</h3>
+      <div class="note-meta-row">
+        <span class="tag" id="noteTaskTag"></span>
+        <select class="text-input hidden" id="noteTaskSelect" aria-label="Task"></select>
+        <span class="note-when" id="noteWhen"></span>
+      </div>
+      <textarea class="text-input note-input" id="noteBody" maxlength="1000" rows="5" placeholder="What are you working on? e.g. Chapter 4: integration by parts, solved 10 questions"></textarea>
+      <div class="note-count" id="noteCount">0 / 1000</div>
+      <label class="check-row">
+        <input type="checkbox" id="notePrivate">
+        <span>🔒 Private: never show this note to friends</span>
+      </label>
+      <p class="hint" id="noteShareHint"></p>
+      <p class="form-error hidden" id="noteError"></p>
+      <div class="controls">
+        <button type="submit" class="btn primary">Save</button>
+        <button type="button" class="btn ghost" id="noteCancel">Cancel</button>
+      </div>
+      <button type="button" class="link-btn danger-link hidden" id="noteDelete">Delete note</button>
+    </form>
+  </div>
+
   <!-- Session end sheet (Time's up / Saved) -->
   <div class="sheet-backdrop hidden" id="alarmSheet">
     <div class="sheet alarm" role="alertdialog" aria-modal="true" aria-labelledby="alarmTitle">
@@ -303,6 +357,10 @@
       <div class="sheet-dot bubble" id="sheetDot"></div>
       <h3 id="sheetTitle"></h3>
       <p id="sheetMeta"></p>
+      <div class="sheet-notes">
+        <div class="note-list" id="sheetNoteList"></div>
+        <button class="btn ghost add-note-btn" id="sheetAddNote">📝 Add a note to this dot</button>
+      </div>
       <div class="controls">
         <button class="btn danger" id="sheetDelete">Delete</button>
         <button class="btn ghost" id="sheetClose">Close</button>

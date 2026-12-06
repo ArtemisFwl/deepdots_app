@@ -160,6 +160,61 @@ async def main():
         ids = [x['client_id'] for x in d['sessions']]
         check(len(ids) == len(set(ids)), 'no duplicate dots across devices')
 
+        # ---------- Notes ----------
+        await pg.click('.tabbar button[data-tab=timer]'); await asyncio.sleep(0.2)
+        check(not await pg.is_visible('#sessionNotes'), 'no note box when the timer is idle')
+        await pg.click('[data-min="20"]'); await pg.click('#startBtn'); await asyncio.sleep(0.2)
+        check(await pg.is_visible('#addTimerNote'), 'Add note button shows while the timer runs')
+        await pg.click('#addTimerNote')
+        check(await pg.text_content('#noteTaskTag') == 'Exam prep' and not await pg.is_checked('#notePrivate'), 'timer note is tagged with the running task')
+        await pg.fill('#noteBody', 'Chapter 4: integration by parts'); await pg.click('#noteForm button[type=submit]'); await asyncio.sleep(0.3)
+        d = await db(pg)
+        tid = await pg.evaluate("JSON.parse(localStorage.getItem('ft.timer.v1')).id")
+        check(len(d.get('notes', [])) == 1 and d['notes'][0]['session_id'] == tid and d['notes'][0]['task_name'] == 'Exam prep', 'timer note synced with its session id')
+        check('integration by parts' in await pg.text_content('#sessionNoteList'), 'note listed under the running timer')
+        await pg.screenshot(path='/tmp/timer_notes.png', full_page=True)
+        await fast_forward(pg, 10 * 60000 - 2000); await asyncio.sleep(0.8)
+        await pg.click('#stopBtn'); await asyncio.sleep(0.4); await pg.click('#alarmDone')
+        d = await db(pg)
+        check(any(x['client_id'] == tid for x in d['sessions']), 'the dot gets the same id as the timer (note stays attached)')
+        dot = pg.locator('#tvTodayDots .bubble.has-notes')
+        check(await dot.count() == 1, 'dot with notes shows a note marker')
+        await dot.first.click(); await asyncio.sleep(0.2)
+        check('integration by parts' in await pg.text_content('#sheetNoteList'), 'tapping the dot shows its notes')
+        await pg.screenshot(path='/tmp/dot_notes.png')
+        await pg.click('#sheetAddNote'); await pg.fill('#noteBody', 'Felt sleepy, need a break'); await pg.check('#notePrivate')
+        await pg.click('#noteForm button[type=submit]'); await asyncio.sleep(0.3)
+        d = await db(pg)
+        priv = [n for n in d['notes'] if n['private']]
+        check(len(d['notes']) == 2 and len(priv) == 1 and priv[0]['session_id'] == tid, 'note added later to a dot (private)')
+        await pg.click('.tabbar button[data-tab=notes]'); await asyncio.sleep(0.3)
+        check(await pg.locator('#notesList .note').count() == 2, 'Notes tab shows all notes')
+        check(await pg.locator('#notesList .note .tag', has_text='Exam prep').count() == 2 and await pg.locator('#notesList .lock').count() == 1, 'notes are tagged with task and private lock')
+        await pg.click('#newNoteBtn'); await pg.select_option('#noteTaskSelect', label='Guitar')
+        await pg.fill('#noteBody', 'Learned the G chord'); await pg.click('#noteForm button[type=submit]'); await asyncio.sleep(0.3)
+        check(await pg.locator('#noteFilters .chip').count() == 3, 'task filter chips appear')
+        await pg.screenshot(path='/tmp/notes_tab.png', full_page=True)
+        await pg.locator('#noteFilters .chip', has_text='Guitar').click()
+        check(await pg.locator('#notesList .note').count() == 1, 'filter by task works')
+        await pg.locator('#noteFilters .chip', has_text='All').click()
+        await pg.fill('#noteSearch', 'sleepy'); await asyncio.sleep(0.1)
+        check(await pg.locator('#notesList .note').count() == 1, 'search works')
+        await pg.fill('#noteSearch', ''); await pg.dispatch_event('#noteSearch', 'input')
+        await pg.locator('#notesList .note', has_text='integration').click()
+        await pg.fill('#noteBody', 'Chapter 4: integration by parts, 10 questions'); await pg.click('#noteForm button[type=submit]'); await asyncio.sleep(0.3)
+        d = await db(pg)
+        check(any(n['body'].endswith('10 questions') for n in d['notes']) and len(d['notes']) == 3, 'editing a note updates it')
+        await pg.locator('#notesList .note', has_text='sleepy').click()
+        await pg.click('#noteDelete'); await pg.click('#noteDelete'); await asyncio.sleep(0.3)
+        d = await db(pg)
+        check(len(d['notes']) == 2 and not any('sleepy' in n['body'] for n in d['notes']), 'deleting a note (two taps)')
+        await pg.click('.tabbar button[data-tab=friends]'); await asyncio.sleep(0.3)
+        check(not await pg.is_checked('#shareNotesToggle'), 'notes are not shared by default')
+        await pg.click('#shareNotesToggle'); await asyncio.sleep(0.3)
+        d = await db(pg)
+        check(any(c['name'] == 'set_share_notes' and c['args'] == {'share': True} for c in d.get('rpc_calls', [])), 'share-notes switch saves the choice')
+        await pg.click('.tabbar button[data-tab=tasks]'); await asyncio.sleep(0.2)
+
         # ---------- Theme ----------
         await pg.click('.top-actions .theme-toggle'); await pg.reload(); await asyncio.sleep(0.6)
         check(await pg.evaluate("document.documentElement.dataset.theme") == 'light', 'theme choice is remembered')
@@ -173,7 +228,8 @@ async def main():
         async with pg.expect_download() as dl:
             await pg.click('#exportCsv')
         csv = open(await (await dl.value).path(), encoding='utf-8-sig').read().splitlines()
-        check(csv[0] == 'date,time,task,minutes,planned_minutes,stopped_early' and len(csv) >= 4, 'CSV export has a header and rows')
+        check(csv[0] == 'date,time,task,minutes,planned_minutes,stopped_early,notes' and len(csv) >= 4, 'CSV export has a header and rows')
+        check(len(data['notes']) == 2 and any('integration' in r for r in csv), 'exports include notes')
         await pg.click('#acctClose')
 
         # ---------- Error reporting ----------
@@ -197,6 +253,7 @@ async def main():
                       {'task': 'Guitar', 'hue': 340, 'minutes': 10, 'planned': 20, 'at': now_iso(30)}],
             'days': [{'date': today, 'minutes': 35}],
             'timer': {'status': 'running', 'task': 'Physics', 'hue': 210, 'endAt': end_iso, 'remainingMs': None, 'durationMs': 1500000},
+            'sharesNotes': True, 'notes': [{'task': 'Physics', 'hue': 210, 'body': 'Revised optics formulas', 'at': now_iso(60)}],
         }]
         await set_db(pg, d)
         await pg.reload(); await asyncio.sleep(1.0)
@@ -208,6 +265,7 @@ async def main():
         check('Bilal' in card and 'Focusing on Physics' in card and 'min left' in card, "friend card shows live 'focusing' status")
         check('35 min' in card and 'Physics' in card and 'Guitar' in card, "friend card shows today's total and time per task")
         check(await pg.locator('#friendsList .friend-card .week-bars .wb').count() == 7, 'friend card shows last 7 days')
+        check('Revised optics formulas' in card, "friend card shows the friend's shared notes")
         await pg.screenshot(path='/tmp/friends.png', full_page=True)
         await pg.locator('#requestsList .request', has_text='Asha').get_by_text('Accept').click(); await asyncio.sleep(0.4)
         d = await db(pg)
@@ -230,6 +288,7 @@ async def main():
         await pg.click('#taskDelete'); await pg.click('#taskDelete'); await asyncio.sleep(0.3)
         d = await db(pg)
         check([t['name'] for t in d['tasks']] == ['Exam prep'], 'task deleted after two taps')
+        check(not any(n['task_name'] == 'Guitar' for n in d['notes']), "deleting a task deletes its notes")
 
         # ---------- Delete account ----------
         await pg.click('#accountBtn'); await pg.click('#deleteAccountBtn'); await pg.click('#deleteAccountBtn'); await asyncio.sleep(0.5)

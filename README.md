@@ -14,6 +14,7 @@ A simple study and work timer, built as a SaaS. Set a duration (for example 20 m
 - **Stats tab:** totals, daily average, streak, best day, a daily chart, a by-task breakdown, and all earlier dots.
 - **Cloud sync** with an offline queue; **Row Level Security** keeps each user's data private.
 - **Running timer syncs across devices:** start on the laptop, then pause or stop it on the phone. A session finished on two devices is saved once.
+- **Notes:** write a note while the timer runs (time-stamped, tagged with the task), or add one later by tapping any dot. The Notes tab lists every note with search and task filters. Notes are private by default; a switch in Friends shares today's notes with friends, and any single note can be marked Private (`migration_006_notes.sql`).
 - **Friends:** share your progress with a friend by Gmail, or ask to see theirs. The person whose progress is shared always has to say yes. Friends see today's time and dots, time per task, a live "focusing now" status, the last 7 days and the streak. Sharing back takes one tap, and either side can stop at any time. All of it goes through database functions (`migration_005_friends.sql`), so friends never read raw data.
 - **Account menu:** export everything as JSON or CSV, send feedback, delete your account (or erase guest data), and see the app version.
 - **Error reports:** JavaScript and sync errors go to the `client_errors` table, which only you can read in the dashboard.

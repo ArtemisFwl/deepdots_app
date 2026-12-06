@@ -88,7 +88,7 @@
           const done = (data) => { dbSave(d); return { data, error: null }; };
           if (name === 'my_shares') return done(d.mock_shares);
           if (name === 'friends_progress') return done(d.mock_friends);
-          if (name === 'claim_shares' || name === 'set_my_timezone') return done(null);
+          if (name === 'claim_shares' || name === 'set_my_timezone' || name === 'set_share_notes') return done(null);
           if (name === 'share_with' || name === 'ask_to_see') {
             const email = String(args.friend_email || '').toLowerCase();
             if (email === USER.email) return { data: null, error: { message: 'That is your own email address' } };

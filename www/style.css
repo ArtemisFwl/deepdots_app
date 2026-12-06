@@ -695,3 +695,53 @@ body { transition: background 0.2s, color 0.2s; }
 .mutual { color: var(--save); font-size: 0.85rem; font-weight: 600; }
 .muted-note { color: var(--muted); font-size: 0.85rem; }
 @media (prefers-reduced-motion: reduce) { .live.on::before { animation: none; } }
+
+/* ---------- v7: notes ---------- */
+.session-notes { margin-top: 14px; border-top: 1px solid hsl(var(--hue, 210) 30% 50% / 0.2); padding-top: 12px; }
+.session-notes-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.note-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.note {
+  text-align: left; width: 100%; border: none; font: inherit; color: var(--text); cursor: pointer;
+  background: var(--card-2); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
+}
+.note:hover { filter: brightness(1.04); }
+.note-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.78rem; color: var(--muted); }
+.note-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; font-size: 0.95rem; }
+.tag {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
+  font-size: 0.75rem; font-weight: 700; color: var(--text);
+  background: hsl(var(--hue, 210) 70% 62% / 0.22);
+}
+.tag::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: hsl(var(--hue, 210) 70% 62%); }
+.lock { font-size: 0.75rem; }
+#timerBody .note, #timerBody .session-notes .btn { background: rgba(255, 255, 255, 0.06); }
+[data-theme="light"] #timerBody .note, [data-theme="light"] #timerBody .session-notes .btn { background: rgba(255, 255, 255, 0.72); }
+
+.sheet-notes { text-align: left; margin: 0 0 16px; }
+.sheet-notes .note-list:empty { display: none; }
+.add-note-btn { width: 100%; margin-top: 8px; }
+.note-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.note-meta-row select { width: auto; flex: 1; padding: 8px 10px; }
+.note-when { color: var(--muted); font-size: 0.8rem; }
+.note-input { resize: vertical; min-height: 110px; line-height: 1.45; }
+.note-count { text-align: right; color: var(--muted); font-size: 0.75rem; margin-top: 4px; }
+
+.note-filters { margin: 4px 0 0; }
+.notes-day { margin-top: 8px; }
+.notes-day h3 { margin: 6px 2px 8px; font-size: 0.9rem; color: var(--muted); font-weight: 700; }
+#notesList .note { background: var(--card); padding: 12px 14px; }
+[data-theme="light"] #notesList .note { box-shadow: 0 1px 3px rgba(20, 26, 42, 0.08); }
+.note-dot-info { color: var(--muted); font-size: 0.75rem; }
+
+.bubble.has-notes { position: relative; }
+.bubble.has-notes::after {
+  content: '📝'; position: absolute; right: -4px; top: -6px; font-size: 0.7rem; line-height: 1;
+  background: var(--card); border-radius: 50%; padding: 2px;
+}
+
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--card-2); border-radius: 12px; margin: 6px 0 4px; cursor: pointer; }
+.switch-row small { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; line-height: 1.35; }
+.switch-row input { width: 44px; height: 24px; flex: none; accent-color: var(--accent); }
+.friend-notes { display: flex; flex-direction: column; gap: 6px; }
+.friend-notes .note { cursor: default; }
+.friend-notes-title { color: var(--muted); font-size: 0.8rem; font-weight: 700; }

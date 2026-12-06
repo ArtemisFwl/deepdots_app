@@ -42,7 +42,7 @@
       })
     : null;
 
-  const APP_VERSION = '1.6.0';
+  const APP_VERSION = '1.7.0';
 
   // ---------- Error reporting ----------
   // Short reports go to the client_errors table (insert-only; readable only in the
@@ -78,6 +78,7 @@
   // ---------- Storage ----------
   const KEY_GUEST = 'ft.sessions.v1';
   const KEY_GUEST_TASKS = 'ft.tasks.v1';
+  const KEY_GUEST_NOTES = 'ft.notes.v1';
   const KEY_TIMER = 'ft.timer.v1';
   const KEY_PREFS = 'ft.prefs.v1';
   const KEY_MODE = 'ft.mode';
@@ -85,6 +86,7 @@
   const KEY_TIMER_CLEARED = 'ft.timerCleared';
   const cacheKey = (uid) => `ft.cache.${uid}`;
   const taskCacheKey = (uid) => `ft.taskcache.${uid}`;
+  const noteCacheKey = (uid) => `ft.notecache.${uid}`;
   const pendingKey = (uid) => `ft.pending.${uid}`;
 
   const load = (key, fallback) => {
@@ -100,13 +102,14 @@
     } catch { /* storage unavailable: app still works for this visit */ }
   };
 
-  const emptyPending = () => ({ inserts: [], deletes: [], taskUpserts: {}, taskDeletes: [] });
+  const emptyPending = () => ({ inserts: [], deletes: [], taskUpserts: {}, taskDeletes: [], noteUpserts: {}, noteDeletes: [] });
 
   // ---------- State ----------
   let mode = null;            // 'guest' | 'cloud'
   let user = null;
   let sessions = [];          // [{ id, task, taskId, minutes, plannedMinutes?, completedAt }]
   let tasks = [];             // [{ id, name, hue, targetMinutes, archived, createdAt, updatedAt }]
+  let notes = [];             // [{ id, sessionId, taskId, taskName, body, private, createdAt, updatedAt }]
   let pending = emptyPending();
   let prefs = Object.assign({ taskId: null, minutes: 25 }, load(KEY_PREFS, {}));
   let timer = load(KEY_TIMER, null);
@@ -133,6 +136,10 @@
     'sheet', 'sheetDot', 'sheetTitle', 'sheetMeta', 'sheetDelete', 'sheetClose',
     'accountSheet', 'acctAvatar', 'acctName', 'acctEmail', 'acctPlan', 'signOutBtn', 'acctClose',
     'acctSignIn', 'exportJson', 'exportCsv', 'deleteAccountBtn', 'deleteAccountLabel', 'appVersion',
+    'notesTab', 'newNoteBtn', 'noteSearch', 'noteFilters', 'notesList', 'notesEmpty',
+    'sessionNotes', 'sessionNoteList', 'addTimerNote', 'sheetNoteList', 'sheetAddNote',
+    'noteSheet', 'noteForm', 'noteSheetTitle', 'noteTaskTag', 'noteTaskSelect', 'noteWhen', 'noteBody', 'noteCount',
+    'notePrivate', 'noteShareHint', 'noteError', 'noteCancel', 'noteDelete', 'shareNotesToggle',
     'friendsTab', 'friendsGuest', 'friendsSignIn', 'friendsBody', 'friendForm', 'friendEmail', 'friendError', 'copyInvite',
     'requestsCard', 'requestsList', 'friendsRefresh', 'friendsList', 'friendsEmpty', 'viewersList', 'viewersEmpty', 'friendsBadge',
     'toast',
@@ -393,6 +400,7 @@
     el.timerTab.classList.toggle('hidden', tab !== 'timer');
     el.statsTab.classList.toggle('hidden', tab !== 'stats');
     el.friendsTab.classList.toggle('hidden', tab !== 'friends');
+    el.notesTab.classList.toggle('hidden', tab !== 'notes');
     el.chartTip.classList.add('hidden');
     if (tab === 'friends') { startFriendsRefresh(); loadFriends(); } else stopFriendsRefresh();
     renderAll();
@@ -466,6 +474,7 @@
     user = null;
     sessions = load(KEY_GUEST, []);
     tasks = load(KEY_GUEST_TASKS, []);
+    notes = load(KEY_GUEST_NOTES, []);
     pending = emptyPending();
     save(KEY_MODE, 'guest');
     afterDataLoaded();
@@ -480,6 +489,7 @@
     save(KEY_MODE, null);
     sessions = load(cacheKey(u.id), []);
     tasks = load(taskCacheKey(u.id), []);
+    notes = load(noteCacheKey(u.id), []);
     pending = Object.assign(emptyPending(), load(pendingKey(u.id), {}));
 
     // Bring guest tasks and sessions from this device into the account.
@@ -501,8 +511,17 @@
       }
       sessions.sort((a, b) => a.completedAt - b.completedAt);
     }
+    const guestNotes = load(KEY_GUEST_NOTES, []);
+    for (const n of guestNotes) {
+      if (notes.some((x) => x.id === n.id)) continue;
+      const t = taskByName(n.taskName || '');
+      const moved = { ...n, taskId: t ? t.id : n.taskId };
+      notes.push(moved);
+      pending.noteUpserts[moved.id] = moved;
+    }
     save(KEY_GUEST, null);
     save(KEY_GUEST_TASKS, null);
+    save(KEY_GUEST_NOTES, null);
 
     afterDataLoaded();
     persist();
@@ -531,18 +550,21 @@
   async function signOut() {
     closeSheets();
     shares = []; friends = []; renderFriendsBadge();
-    if (user) { save(cacheKey(user.id), null); save(taskCacheKey(user.id), null); }
+    if (user) { save(cacheKey(user.id), null); save(taskCacheKey(user.id), null); save(noteCacheKey(user.id), null); }
     try { await sb.auth.signOut(); } catch { /* offline: local session is still cleared */ }
     sessions = [];
     tasks = [];
+    notes = [];
     showAuth();
   }
 
   async function loadPlan() {
     if (mode !== 'cloud') return;
     try {
-      const { data } = await sb.from('profiles').select('plan').eq('id', user.id).maybeSingle();
+      const { data } = await sb.from('profiles').select('plan, share_notes').eq('id', user.id).maybeSingle();
       el.acctPlan.textContent = data && data.plan === 'pro' ? 'Pro plan' : 'Free plan';
+      shareNotes = !!(data && data.share_notes);
+      el.shareNotesToggle.checked = shareNotes;
     } catch { /* ignore */ }
   }
 
@@ -551,9 +573,11 @@
     if (mode === 'guest') {
       save(KEY_GUEST, sessions);
       save(KEY_GUEST_TASKS, tasks);
+      save(KEY_GUEST_NOTES, notes);
     } else if (mode === 'cloud' && user) {
       save(cacheKey(user.id), sessions);
       save(taskCacheKey(user.id), tasks);
+      save(noteCacheKey(user.id), notes);
       save(pendingKey(user.id), pending);
     }
   }
@@ -581,6 +605,7 @@
   }
 
   function removeSession(id) {
+    queueNoteDeletes(notesOfSession(id).map((n) => n.id));
     sessions = sessions.filter((s) => s.id !== id);
     if (mode === 'cloud') queueSessionDelete(id);
     persist();
@@ -589,6 +614,7 @@
   }
 
   function deleteTask(task) {
+    queueNoteDeletes(notes.filter((n) => taskOfNote(n) === task).map((n) => n.id));
     const ids = sessionsOf(task).map((s) => s.id);
     const idSet = new Set(ids);
     sessions = sessions.filter((s) => !idSet.has(s.id));
@@ -665,6 +691,28 @@
         if (error) throw error;
         pending.deletes = pending.deletes.filter((id) => !batch.includes(id));
       }
+      const noteBatch = Object.values(pending.noteUpserts);
+      if (noteBatch.length) {
+        const rows = noteBatch.map((n) => ({
+          client_id: n.id,
+          session_id: n.sessionId || null,
+          task_id: n.taskId || null,
+          task_name: (n.taskName || 'Focus').slice(0, 40),
+          body: n.body.slice(0, 1000),
+          private: !!n.private,
+          created_at: new Date(n.createdAt).toISOString(),
+          updated_at: new Date(n.updatedAt).toISOString(),
+        }));
+        const { error } = await sb.from('notes').upsert(rows, { onConflict: 'user_id,client_id' });
+        if (error) throw error;
+        for (const n of noteBatch) if (pending.noteUpserts[n.id] === n) delete pending.noteUpserts[n.id];
+      }
+      if (pending.noteDeletes.length) {
+        const batch = pending.noteDeletes.slice();
+        const { error } = await sb.from('notes').delete().in('client_id', batch);
+        if (error) throw error;
+        pending.noteDeletes = pending.noteDeletes.filter((id) => !batch.includes(id));
+      }
       if (pending.taskDeletes.length) {
         const batch = pending.taskDeletes.slice();
         const { error } = await sb.from('tasks').delete().in('client_id', batch);
@@ -698,10 +746,27 @@
 
   async function pull() {
     if (mode !== 'cloud') return;
-    const [taskRows, sessionRows] = await Promise.all([
+    const [taskRows, sessionRows, noteRows] = await Promise.all([
       pullAll('tasks', 'client_id, name, hue, target_minutes, archived, created_at, updated_at', 'created_at'),
       pullAll('sessions', 'id, client_id, task, task_id, minutes, planned_minutes, completed_at', 'completed_at'),
+      pullAll('notes', 'client_id, session_id, task_id, task_name, body, private, created_at, updated_at', 'created_at'),
     ]);
+    const deletedNotes = new Set(pending.noteDeletes);
+    const serverNotes = noteRows.filter((r) => !deletedNotes.has(r.client_id)).map((r) => ({
+      id: r.client_id,
+      sessionId: r.session_id,
+      taskId: r.task_id,
+      taskName: r.task_name,
+      body: r.body,
+      private: r.private,
+      createdAt: Date.parse(r.created_at),
+      updatedAt: Date.parse(r.updated_at),
+    }));
+    const mergedNotes = serverNotes.map((n) => pending.noteUpserts[n.id] || n);
+    for (const id of Object.keys(pending.noteUpserts)) {
+      if (!mergedNotes.some((n) => n.id === id)) mergedNotes.push(pending.noteUpserts[id]);
+    }
+    notes = mergedNotes;
 
     const deletedTasks = new Set(pending.taskDeletes);
     const serverTasks = taskRows.filter((r) => !deletedTasks.has(r.client_id)).map((r) => ({
@@ -738,7 +803,7 @@
     afterDataLoaded();
     persist();
     renderAll();
-    if (Object.keys(pending.taskUpserts).length) flush();
+    if (Object.keys(pending.taskUpserts).length || Object.keys(pending.noteUpserts).length) flush();
   }
 
   let lastSync = 0;
@@ -1133,6 +1198,7 @@
       : hsl(hue);
     if (frac < 1) b.style.setProperty('--ring', hsl(hue));
     b.textContent = s.minutes;
+    if (s.id && notesOfSession(s.id).length) b.classList.add('has-notes');
     b.title = frac < 1
       ? `${nameOfSession(s)} · ${s.minutes} of ${planned} min (stopped early) · ${fmtTime(s.completedAt)}`
       : `${nameOfSession(s)} · ${s.minutes} min · ${fmtTime(s.completedAt)}`;
@@ -1287,6 +1353,7 @@
 
   // ---------- Render: timer tab (selected task) ----------
   function renderTimer() {
+    renderSessionNotes();
     const selected = taskById(prefs.taskId);
     const running = timer ? (taskById(timer.taskId) || { id: timer.taskId, name: timer.taskName, hue: hueFromName(timer.taskName || '') }) : null;
     const task = running || selected;
@@ -1457,8 +1524,9 @@
     if (!editingTask) return;
     if (timer && timer.taskId === editingTask.id) return taskFormError('Stop the timer for this task first.');
     const n = sessionsOf(editingTask).length;
-    armConfirm(el.taskDelete, n
-      ? `Tap again: delete task and its ${n} ${n === 1 ? 'dot' : 'dots'} forever`
+    const nn = notes.filter((x) => taskOfNote(x) === editingTask).length;
+    armConfirm(el.taskDelete, n || nn
+      ? `Tap again: delete task, its ${n} ${n === 1 ? 'dot' : 'dots'}${nn ? ` and ${nn} ${nn === 1 ? 'note' : 'notes'}` : ''} forever`
       : 'Tap again to delete forever', () => {
       const t = editingTask;
       closeTaskSheet();
@@ -1643,6 +1711,8 @@
     if (activeTab === 'timer') renderTimerTab(newSessionId);
     if (activeTab === 'stats') renderStats();
     if (activeTab === 'friends') renderFriends();
+    if (activeTab === 'notes') renderNotesTab();
+    renderSessionNotes();
     if (activeTab !== 'timer') renderTimer(); // keeps the tab title up to date
   }
 
@@ -1678,6 +1748,10 @@
         stoppedEarly: !!(s.plannedMinutes && s.minutes < s.plannedMinutes),
         completedAt: iso(s.completedAt),
       })),
+      notes: [...notes].sort((a, b) => a.createdAt - b.createdAt).map((n) => ({
+        id: n.id, task: taskOfNote(n) ? taskOfNote(n).name : n.taskName, sessionId: n.sessionId,
+        text: n.body, private: !!n.private, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt),
+      })),
     };
     download(`deepdots-export-${dayKey(Date.now())}.json`, JSON.stringify(data, null, 2), 'application/json');
     toast('Your data was downloaded');
@@ -1689,7 +1763,7 @@
       if (/^[=+\-@]/.test(x)) x = `'${x}`; // keep spreadsheets from running it as a formula
       return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
     };
-    const rows = [['date', 'time', 'task', 'minutes', 'planned_minutes', 'stopped_early']];
+    const rows = [['date', 'time', 'task', 'minutes', 'planned_minutes', 'stopped_early', 'notes']];
     for (const s of sortedSessions()) {
       const d = new Date(s.completedAt);
       rows.push([
@@ -1697,6 +1771,7 @@
         `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
         nameOfSession(s), s.minutes, s.plannedMinutes || s.minutes,
         s.plannedMinutes && s.minutes < s.plannedMinutes ? 'yes' : 'no',
+        notesOfSession(s.id).map((n) => `[${fmtTime(n.createdAt)}] ${n.body}`).join(' | '),
       ]);
     }
     download(`deepdots-sessions-${dayKey(Date.now())}.csv`, '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
@@ -1712,10 +1787,11 @@
   }
 
   function deleteGuestData() {
-    [KEY_GUEST, KEY_GUEST_TASKS, KEY_PREFS, KEY_RECENT_MSGS].forEach((k) => save(k, null));
+    [KEY_GUEST, KEY_GUEST_TASKS, KEY_GUEST_NOTES, KEY_PREFS, KEY_RECENT_MSGS].forEach((k) => save(k, null));
     forgetLocalTimer();
     sessions = [];
     tasks = [];
+    notes = [];
     prefs = { taskId: null, minutes: 25 };
     closeSheets();
     setTab('tasks');
@@ -1732,13 +1808,14 @@
       return;
     }
     const uid = user.id;
-    [cacheKey(uid), taskCacheKey(uid), pendingKey(uid), KEY_PREFS, KEY_TIMER_CLEARED].forEach((k) => save(k, null));
+    [cacheKey(uid), taskCacheKey(uid), noteCacheKey(uid), pendingKey(uid), KEY_PREFS, KEY_TIMER_CLEARED].forEach((k) => save(k, null));
     forgetLocalTimer();
     closeSheets();
     try { await sb.auth.signOut({ scope: 'local' }); } catch { /* the account is already gone */ }
     try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
     sessions = [];
     tasks = [];
+    notes = [];
     prefs = { taskId: null, minutes: 25 };
     showAuth();
     toast('Your account and all its data were deleted.');
@@ -1946,6 +2023,34 @@
       card.appendChild(br);
     }
 
+    if (f.notes && f.notes.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'friend-notes';
+      const t = document.createElement('div');
+      t.className = 'friend-notes-title';
+      t.textContent = "📝 Today's notes";
+      wrap.appendChild(t);
+      for (const n of f.notes) {
+        const d = document.createElement('div');
+        d.className = 'note';
+        const top = document.createElement('div');
+        top.className = 'note-top';
+        const tag = document.createElement('span');
+        tag.className = 'tag';
+        tag.style.setProperty('--hue', n.hue);
+        tag.textContent = n.task;
+        const when = document.createElement('span');
+        when.textContent = fmtTime(Date.parse(n.at));
+        top.append(tag, when);
+        const body = document.createElement('div');
+        body.className = 'note-body';
+        body.textContent = n.body;
+        d.append(top, body);
+        wrap.appendChild(d);
+      }
+      card.appendChild(wrap);
+    }
+
     const max = Math.max(1, ...week.map((d) => byDay.get(d) || 0));
     const bars = document.createElement('div');
     bars.className = 'week-bars';
@@ -2075,6 +2180,271 @@
   el.friendsSignIn.addEventListener('click', signInWithGoogle);
 
 
+
+  // ---------- Notes ----------
+  // A note belongs to a task and (usually) to a dot: sessionId = the session's id,
+  // which is the same as the running timer's id, so notes written while the timer
+  // runs automatically belong to the dot it becomes.
+  const NOTE_MAX = 1000;
+  const noteFilter = { task: 'all', q: '' };
+  const fmtStamp = (ts) => new Date(ts).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+  function makeNote({ body, sessionId = null, taskId = null, taskName = 'Focus', isPrivate = false }) {
+    const now = Date.now();
+    return { id: newId(), sessionId, taskId, taskName: String(taskName).slice(0, 40), body: body.slice(0, NOTE_MAX), private: !!isPrivate, createdAt: now, updatedAt: now };
+  }
+  const notesOfSession = (sid) => (sid ? notes.filter((n) => n.sessionId === sid) : []).sort((a, b) => a.createdAt - b.createdAt);
+  function taskOfNote(n) { return (n.taskId && taskById(n.taskId)) || taskByName(n.taskName || '') || null; }
+  function hueOfNote(n) { const t = taskOfNote(n); return t ? t.hue : hueFromName(n.taskName || ''); }
+
+  function putNote(n) {
+    n.updatedAt = Date.now();
+    const i = notes.findIndex((x) => x.id === n.id);
+    if (i >= 0) notes[i] = n; else notes.push(n);
+    if (mode === 'cloud') pending.noteUpserts[n.id] = n;
+    persist();
+    renderAll();
+    if (mode === 'cloud') flush();
+  }
+  function queueNoteDeletes(ids) {
+    if (!ids.length) return;
+    const set = new Set(ids);
+    notes = notes.filter((n) => !set.has(n.id));
+    if (mode === 'cloud') {
+      for (const id of ids) {
+        if (pending.noteUpserts[id]) delete pending.noteUpserts[id];
+        pending.noteDeletes.push(id);
+      }
+    }
+  }
+  function deleteNote(id) {
+    queueNoteDeletes([id]);
+    persist();
+    renderAll();
+    if (mode === 'cloud') flush();
+  }
+
+  function noteEl(n, { showTask = true, showSession = false } = {}) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'note';
+    const top = document.createElement('div');
+    top.className = 'note-top';
+    if (showTask) {
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.style.setProperty('--hue', hueOfNote(n));
+      tag.textContent = taskOfNote(n) ? taskOfNote(n).name : n.taskName;
+      top.appendChild(tag);
+    }
+    const when = document.createElement('span');
+    when.textContent = fmtStamp(n.createdAt) + (n.updatedAt - n.createdAt > 60000 ? ' · edited' : '');
+    top.appendChild(when);
+    if (showSession) {
+      const s = sessions.find((x) => x.id === n.sessionId);
+      const info = document.createElement('span');
+      info.className = 'note-dot-info';
+      if (s) info.textContent = `· ${s.minutes}${s.plannedMinutes && s.minutes < s.plannedMinutes ? ` of ${s.plannedMinutes}` : ''} min session`;
+      else if (timer && n.sessionId === timer.id) info.textContent = '· session in progress';
+      if (info.textContent) top.appendChild(info);
+    }
+    if (n.private) {
+      const lock = document.createElement('span');
+      lock.className = 'lock';
+      lock.title = 'Private: never shown to friends';
+      lock.textContent = '🔒';
+      top.appendChild(lock);
+    }
+    const body = document.createElement('div');
+    body.className = 'note-body';
+    body.textContent = n.body;
+    b.append(top, body);
+    b.addEventListener('click', () => openNoteSheet(n));
+    return b;
+  }
+
+  // ----- note sheet -----
+  let noteCtx = null; // { note } for editing, or { sessionId, taskId, taskName } for a new one
+  function openNoteSheet(note, ctx = {}) {
+    noteCtx = note ? { note } : ctx;
+    const isNew = !note;
+    el.noteSheetTitle.textContent = isNew ? 'New note' : 'Edit note';
+    el.noteBody.value = note ? note.body : '';
+    el.notePrivate.checked = note ? !!note.private : false;
+    el.noteError.classList.add('hidden');
+    el.noteDelete.classList.toggle('hidden', isNew);
+    disarm(el.noteDelete);
+    el.noteWhen.textContent = note ? fmtStamp(note.createdAt) : `Now · ${fmtStamp(Date.now())}`;
+
+    // Task: fixed for notes on a dot or a running timer; choosable for a free note
+    const fixedTaskName = note ? (taskOfNote(note) ? taskOfNote(note).name : note.taskName) : ctx.taskName;
+    const choose = !note && !ctx.taskName;
+    el.noteTaskSelect.classList.toggle('hidden', !choose);
+    el.noteTaskTag.classList.toggle('hidden', choose);
+    if (choose) {
+      el.noteTaskSelect.innerHTML = '';
+      for (const t of activeTasks()) {
+        const o = document.createElement('option');
+        o.value = t.id; o.textContent = t.name;
+        el.noteTaskSelect.appendChild(o);
+      }
+      const pre = noteFilter.task !== 'all' ? noteFilter.task : prefs.taskId;
+      if (pre && taskById(pre)) el.noteTaskSelect.value = pre;
+    } else {
+      el.noteTaskTag.textContent = fixedTaskName || 'Focus';
+      el.noteTaskTag.style.setProperty('--hue', note ? hueOfNote(note) : (taskById(ctx.taskId) || { hue: hueFromName(fixedTaskName || '') }).hue);
+    }
+    el.noteShareHint.textContent = mode === 'cloud'
+      ? (shareNotes ? 'Friends who can see your progress will see this note today, unless it is private.' : 'Your notes are private. You can share them with friends in the Friends tab.')
+      : '';
+    updateNoteCount();
+    el.noteSheet.classList.remove('hidden');
+    setTimeout(() => el.noteBody.focus(), 60);
+  }
+  function closeNoteSheet() { noteCtx = null; el.noteSheet.classList.add('hidden'); }
+  function updateNoteCount() { el.noteCount.textContent = `${el.noteBody.value.length} / ${NOTE_MAX}`; }
+
+  el.noteBody.addEventListener('input', updateNoteCount);
+  el.noteCancel.addEventListener('click', closeNoteSheet);
+  el.noteSheet.addEventListener('click', (e) => { if (e.target === el.noteSheet) closeNoteSheet(); });
+  el.noteForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const body = el.noteBody.value.trim();
+    if (!body) { el.noteError.textContent = 'Write something first.'; el.noteError.classList.remove('hidden'); return; }
+    if (!noteCtx) return;
+    if (noteCtx.note) {
+      putNote({ ...noteCtx.note, body: body.slice(0, NOTE_MAX), private: el.notePrivate.checked });
+      toast('Note updated');
+    } else {
+      let { sessionId = null, taskId = null, taskName = null } = noteCtx;
+      if (!taskName) {
+        const t = taskById(el.noteTaskSelect.value);
+        if (!t) { el.noteError.textContent = 'Create a task first, then add notes to it.'; el.noteError.classList.remove('hidden'); return; }
+        taskId = t.id; taskName = t.name;
+      }
+      putNote(makeNote({ body, sessionId, taskId, taskName, isPrivate: el.notePrivate.checked }));
+      toast('Note saved');
+    }
+    closeNoteSheet();
+  });
+  el.noteDelete.addEventListener('click', () => {
+    if (!noteCtx || !noteCtx.note) return;
+    armConfirm(el.noteDelete, 'Tap again to delete this note', () => {
+      const id = noteCtx.note.id;
+      closeNoteSheet();
+      deleteNote(id);
+      toast('Note deleted');
+    });
+  });
+
+  // Add a note while the timer runs
+  el.addTimerNote.addEventListener('click', () => {
+    if (!timer) return;
+    openNoteSheet(null, { sessionId: timer.id, taskId: timer.taskId, taskName: timer.taskName });
+  });
+  // Add a note to a dot (now or later)
+  el.sheetAddNote.addEventListener('click', () => {
+    if (!sheetSession) return;
+    const t = taskOfSession(sheetSession);
+    const ctx = { sessionId: sheetSession.id, taskId: t ? t.id : sheetSession.taskId, taskName: nameOfSession(sheetSession) };
+    el.sheet.classList.add('hidden');
+    openNoteSheet(null, ctx);
+  });
+  el.newNoteBtn.addEventListener('click', () => {
+    if (!activeTasks().length) { toast('Create a task first, then add notes to it.'); setTab('tasks'); return; }
+    openNoteSheet(null, {});
+  });
+
+  let lastSessionNotesSig = '';
+  function renderSessionNotes() {
+    const show = !!timer && activeTab === 'timer';
+    el.sessionNotes.classList.toggle('hidden', !show);
+    if (!show) { lastSessionNotesSig = ''; return; }
+    const list = notesOfSession(timer.id);
+    const sig = timer.id + '|' + list.map((n) => n.id + n.updatedAt + (n.private ? 'p' : '')).join(',');
+    if (sig === lastSessionNotesSig) return; // the timer re-renders 4×/second; only rebuild on change
+    lastSessionNotesSig = sig;
+    el.sessionNoteList.innerHTML = '';
+    list.forEach((n) => el.sessionNoteList.appendChild(noteEl(n, { showTask: false })));
+  }
+
+  // ----- Notes tab -----
+  el.noteSearch.addEventListener('input', () => { noteFilter.q = el.noteSearch.value.trim().toLowerCase(); renderNotesTab(); });
+
+  function renderNotesTab() {
+    // Task filter chips (only tasks that have notes)
+    const withNotes = new Map();
+    for (const n of notes) {
+      const t = taskOfNote(n);
+      const key = t ? t.id : `name:${n.taskName}`;
+      if (!withNotes.has(key)) withNotes.set(key, { key, name: t ? t.name : n.taskName, hue: hueOfNote(n), count: 0 });
+      withNotes.get(key).count++;
+    }
+    el.noteFilters.innerHTML = '';
+    const chip = (key, label, hue) => {
+      const b = document.createElement('button');
+      b.className = 'chip' + (noteFilter.task === key ? ' active' : '');
+      if (hue !== undefined) { const d = document.createElement('span'); d.className = 'dot'; d.style.background = hsl(hue); b.appendChild(d); }
+      b.appendChild(document.createTextNode(label));
+      b.addEventListener('click', () => { noteFilter.task = key; renderNotesTab(); });
+      el.noteFilters.appendChild(b);
+    };
+    if (withNotes.size > 1 || noteFilter.task !== 'all') {
+      chip('all', `All (${notes.length})`);
+      [...withNotes.values()].sort((a, b) => b.count - a.count).forEach((v) => chip(v.key, `${v.name} (${v.count})`, v.hue));
+    }
+    if (noteFilter.task !== 'all' && !withNotes.has(noteFilter.task)) noteFilter.task = 'all';
+
+    const list = notes.filter((n) => {
+      const t = taskOfNote(n);
+      const key = t ? t.id : `name:${n.taskName}`;
+      if (noteFilter.task !== 'all' && key !== noteFilter.task) return false;
+      if (noteFilter.q && !(`${n.body} ${t ? t.name : n.taskName}`.toLowerCase().includes(noteFilter.q))) return false;
+      return true;
+    }).sort((a, b) => b.createdAt - a.createdAt);
+
+    el.notesList.innerHTML = '';
+    const todayK = dayKey(Date.now());
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const yK = dayKey(y);
+    let currentDay = null, group = null;
+    for (const n of list) {
+      const k = dayKey(n.createdAt);
+      if (k !== currentDay) {
+        currentDay = k;
+        group = document.createElement('div');
+        group.className = 'notes-day';
+        const h = document.createElement('h3');
+        h.textContent = k === todayK ? 'Today' : k === yK ? 'Yesterday' : fmtDay(n.createdAt);
+        const ul = document.createElement('div');
+        ul.className = 'note-list';
+        group.append(h, ul);
+        el.notesList.appendChild(group);
+      }
+      group.querySelector('.note-list').appendChild(noteEl(n, { showSession: true }));
+    }
+    el.notesEmpty.classList.toggle('hidden', list.length > 0);
+    el.notesEmpty.querySelector('p').textContent = notes.length
+      ? 'No notes match your search.'
+      : 'Your notes show up here, tagged with their task. Add one while the timer runs (📝 Add note), or tap any dot later.';
+  }
+
+  // ----- Share-notes switch (Friends tab) -----
+  let shareNotes = false;
+  el.shareNotesToggle.addEventListener('change', async () => {
+    const want = el.shareNotesToggle.checked;
+    try {
+      const { error } = await sb.rpc('set_share_notes', { share: want });
+      if (error) throw error;
+      shareNotes = want;
+      toast(want ? 'Friends can now see your notes from today (except private ones).' : 'Your notes are private again.');
+    } catch (e) {
+      el.shareNotesToggle.checked = shareNotes;
+      reportSyncError('set_share_notes failed', e);
+      toast("Couldn't change this. Check your connection.");
+    }
+  });
+
   // ---------- Android app (Capacitor) ----------
   // Everything here only runs inside the Android app; the website ignores it.
   const ALARM_NOTIFICATION_ID = 7001;
@@ -2203,7 +2573,7 @@
   }
 
   function anySheetOpen() {
-    return [el.alarmSheet, el.taskSheet, el.sheet, el.accountSheet].some((x) => !x.classList.contains('hidden'));
+    return [el.alarmSheet, el.taskSheet, el.sheet, el.accountSheet, el.noteSheet].some((x) => !x.classList.contains('hidden'));
   }
 
   if (NATIVE) {
@@ -2240,6 +2610,9 @@
       ? `${nameOfSession(s)} · ${s.minutes} of ${planned} min`
       : `${nameOfSession(s)} · ${fmtMin(s.minutes)}`;
     el.sheetMeta.textContent = `${frac < 1 ? 'Stopped early · ' : ''}${fmtDay(s.completedAt)} at ${fmtTime(s.completedAt)}`;
+    el.sheetNoteList.innerHTML = '';
+    notesOfSession(s.id).forEach((n) => el.sheetNoteList.appendChild(noteEl(n, { showTask: false })));
+    el.sheetAddNote.textContent = notesOfSession(s.id).length ? '📝 Add another note' : '📝 Add a note to this dot';
     disarm(el.sheetDelete);
     el.sheet.classList.remove('hidden');
   }
@@ -2277,6 +2650,7 @@
   }
   function closeSheets() {
     sheetSession = null;
+    closeNoteSheet();
     el.sheet.classList.add('hidden');
     el.accountSheet.classList.add('hidden');
     closeTaskSheet();
@@ -2302,7 +2676,7 @@
   [el.sheet, el.accountSheet, el.taskSheet].forEach((bg) => bg.addEventListener('click', (e) => { if (e.target === bg) closeSheets(); }));
   el.sheetDelete.addEventListener('click', () => {
     if (!sheetSession) return;
-    armConfirm(el.sheetDelete, 'Tap again to delete', () => {
+    armConfirm(el.sheetDelete, notesOfSession(sheetSession.id).length ? 'Tap again to delete (and its notes)' : 'Tap again to delete', () => {
       const id = sheetSession.id;
       closeSheets();
       removeSession(id);
