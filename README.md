@@ -1,13 +1,13 @@
-# Focus Bubbles ⏱️🫧
+# Deepdots ⏱️●
 
-A simple study and work timer, built as a SaaS. Set a duration (for example 20 minutes) and press **Start**. When the timer finishes, a **bubble** appears in the *Today* section. Sign in with Google and your bubbles sync across all your devices, with stats on where your time goes.
+A simple study and work timer, built as a SaaS. Set a duration (for example 20 minutes) and press **Start**. When the timer finishes, a **dot** appears in the *Today* section. Sign in with Google and your dots sync across all your devices, with stats on where your time goes.
 
 ## Features
 - **Google sign-in** (Supabase Auth). There is also a guest mode for trying the app without an account; guest sessions move into the account on sign-in.
 - **Cloud sync** (Supabase Postgres). It works offline: sessions are queued on the device and upload when you're back online.
 - **Per-user privacy:** Row Level Security means each user can only read and write their own rows.
 - **Timer:** task chips, duration presets or a custom value, circular progress, pause/resume, and it survives a refresh.
-- **Bubbles:** one per finished session. Size depends on minutes, color depends on the task. Tap a bubble to see details or delete it.
+- **Dots:** one per finished session. Size depends on minutes, color depends on the task. Tap a dot to see details or delete it.
 - **Stats tab:** total, daily average, current streak, best day, a per-day bar chart, and a per-task breakdown for 7, 30 or 90 days.
 - **Installable PWA** with offline support, and ready to wrap as an Android app with Capacitor.
 - **Plans:** a `plan` column (`free`/`pro`) is already in the database for paid tiers later.
@@ -40,7 +40,7 @@ time_tracker/
    - Authorized redirect URI: `https://<your-project-ref>.supabase.co/auth/v1/callback` (Supabase shows this exact URL on the Google provider page).
 3. Copy the Client ID and Client Secret into Supabase **Authentication → Sign In / Providers → Google**, then enable it.
 4. In Supabase **Authentication → URL Configuration**:
-   - **Site URL:** your live URL, for example `https://focusbubbles.netlify.app`
+   - **Site URL:** your live URL, for example `https://deepdots.netlify.app`
    - **Redirect URLs:** add the live URL and `http://localhost:8080` for local testing.
 
 ### 3. Run locally
@@ -57,10 +57,10 @@ Push this repo to GitHub, then do one of the following:
 Every push to GitHub redeploys the site automatically. Add your live URL to Supabase's Redirect URLs (step 2.4). Later you can buy a domain and connect it in Netlify or Vercel.
 
 ## Looking at the data
-In Supabase **Table Editor**, `profiles` lists every user who signed up and `sessions` holds every bubble. The SQL Editor is handy for quick numbers, for example:
+In Supabase **Table Editor**, `profiles` lists every user who signed up and `sessions` holds every dot. The SQL Editor is handy for quick numbers, for example:
 ```sql
 select count(*) as users from profiles;
-select date(completed_at) as day, count(*) as bubbles, sum(minutes) as minutes
+select date(completed_at) as day, count(*) as dots, sum(minutes) as minutes
 from sessions group by 1 order by 1 desc limit 30;
 ```
 

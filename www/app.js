@@ -1,5 +1,5 @@
 /*
- * Focus Bubbles: a study/work timer where every finished session becomes a bubble.
+ * Deepdots: a study/work timer where every finished session becomes a dot.
  *
  * Two modes:
  *   - cloud: signed in with Google through Supabase. Sessions are saved in the
@@ -445,7 +445,7 @@
     renderTimer();
   }
 
-  // A timer that finished while the app was closed becomes a bubble now.
+  // A timer that finished while the app was closed becomes a dot now.
   function resumeTimer() {
     if (!timer || timer.status !== 'running') return;
     if (remainingMs() <= 0) completeSession();
@@ -466,7 +466,7 @@
     chime();
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     notify(session);
-    toast(`Nice! +${session.minutes} min of ${session.task} 🫧`);
+    toast(`Nice! +${session.minutes} min of ${session.task}. New dot added`);
     addSession(session);
   }
 
@@ -496,7 +496,7 @@
     el.customMin.disabled = locked;
     el.timerTab.querySelectorAll('.chip').forEach((b) => { b.disabled = locked; });
 
-    document.title = timer && timer.status === 'running' ? `${fmtClock(rem)} · ${task}` : 'Focus Bubbles';
+    document.title = timer && timer.status === 'running' ? `${fmtClock(rem)} · ${task}` : 'Deepdots';
   }
 
   function renderDurationChips() {
@@ -579,7 +579,7 @@
     el.todayBubbles.innerHTML = '';
     today.forEach((s) => el.todayBubbles.appendChild(makeBubble(s, { pop: s.id === newSessionId })));
     el.todayEmpty.classList.toggle('hidden', today.length > 0);
-    el.todayTotal.textContent = `${fmtMin(totalMin)}${today.length ? ` · ${today.length} ${today.length === 1 ? 'bubble' : 'bubbles'}` : ''}`;
+    el.todayTotal.textContent = `${fmtMin(totalMin)}${today.length ? ` · ${today.length} ${today.length === 1 ? 'dot' : 'dots'}` : ''}`;
 
     const byTask = new Map();
     for (const s of today) byTask.set(s.task, (byTask.get(s.task) || 0) + s.minutes);
@@ -679,7 +679,7 @@
     } else {
       el.stBest.textContent = '–';
     }
-    el.stBubbles.textContent = `${count} ${count === 1 ? 'bubble' : 'bubbles'}`;
+    el.stBubbles.textContent = `${count} ${count === 1 ? 'dot' : 'dots'}`;
 
     drawDayChart(days);
 
@@ -752,7 +752,7 @@
         el.chartTip.innerHTML = '';
         el.chartTip.append(document.createTextNode(d.minutes ? fmtMin(d.minutes) : 'No sessions'));
         const sub = document.createElement('span');
-        sub.textContent = `${fmtDay(d.date)}${d.count ? ` · ${d.count} ${d.count === 1 ? 'bubble' : 'bubbles'}` : ''}`;
+        sub.textContent = `${fmtDay(d.date)}${d.count ? ` · ${d.count} ${d.count === 1 ? 'dot' : 'dots'}` : ''}`;
         el.chartTip.appendChild(sub);
         el.chartTip.classList.remove('hidden');
         // keep the tooltip inside the screen
@@ -827,7 +827,7 @@
     const id = sheetSession.id;
     closeSheets();
     removeSession(id);
-    toast('Bubble deleted');
+    toast('Dot deleted');
   });
 
   el.startBtn.addEventListener('click', startOrPause);
