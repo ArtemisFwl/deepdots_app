@@ -17,8 +17,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Play Store builds are signed with the upload key. GitHub Actions decodes it from the
+    // PLAY_KEYSTORE_BASE64 secret into a file and passes its path and password here.
+    signingConfigs {
+        release {
+            if (System.getenv("PLAY_KEYSTORE_FILE")) {
+                storeFile file(System.getenv("PLAY_KEYSTORE_FILE"))
+                storePassword System.getenv("PLAY_KEYSTORE_PASSWORD")
+                keyAlias "deepdots-upload"
+                keyPassword System.getenv("PLAY_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv("PLAY_KEYSTORE_FILE")) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
