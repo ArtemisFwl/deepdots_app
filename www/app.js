@@ -1,15 +1,20 @@
 /*
  * Deepdots: a study/work timer where every finished session becomes a dot.
  *
- * Two modes:
- *   - cloud: signed in with Google through Supabase. Sessions are saved in the
- *            database and synced across devices. A local cache plus a "pending"
- *            queue keep it working offline; changes upload when back online.
- *   - guest: no account. Sessions stay in this browser's localStorage.
- *            When a guest signs in, their local sessions are imported into the account.
+ * Concepts
+ *   task    - something you work on ("Python", "Deep Learning"), with an optional
+ *             target: N hours per day, per week, or in total.
+ *   session - one finished timer run on a task (= one dot).
  *
- * The running timer itself is kept per device (localStorage). It stores the END
- * time, so it stays accurate if the tab sleeps or the page reloads.
+ * Modes
+ *   cloud - signed in with Google through Supabase; tasks and sessions sync across
+ *           devices. A local cache plus a "pending" queue keep it working offline.
+ *   guest - no account; everything stays in this browser's localStorage. When a
+ *           guest signs in, their local tasks and sessions move into the account.
+ *
+ * The running timer is kept per device. It stores the END time, so it stays accurate
+ * when the tab sleeps or reloads. The alarm is scheduled in advance with Web Audio
+ * so it rings on time even if the browser slows down background timers.
  */
 (() => {
   'use strict';
@@ -25,10 +30,12 @@
 
   // ---------- Storage ----------
   const KEY_GUEST = 'ft.sessions.v1';
+  const KEY_GUEST_TASKS = 'ft.tasks.v1';
   const KEY_TIMER = 'ft.timer.v1';
   const KEY_PREFS = 'ft.prefs.v1';
   const KEY_MODE = 'ft.mode';
   const cacheKey = (uid) => `ft.cache.${uid}`;
+  const taskCacheKey = (uid) => `ft.taskcache.${uid}`;
   const pendingKey = (uid) => `ft.pending.${uid}`;
 
   const load = (key, fallback) => {
@@ -44,12 +51,15 @@
     } catch { /* storage unavailable: app still works for this visit */ }
   };
 
+  const emptyPending = () => ({ inserts: [], deletes: [], taskUpserts: {} });
+
   // ---------- State ----------
   let mode = null;            // 'guest' | 'cloud'
-  let user = null;            // Supabase user when in cloud mode
-  let sessions = [];          // [{ id, task, minutes, completedAt }]
-  let pending = { inserts: [], deletes: [] };
-  let prefs = load(KEY_PREFS, { task: 'Study', minutes: 20 });
+  let user = null;
+  let sessions = [];          // [{ id, task, taskId, minutes, completedAt }]
+  let tasks = [];             // [{ id, name, hue, targetMinutes, targetPeriod, archived, createdAt, updatedAt }]
+  let pending = emptyPending();
+  let prefs = Object.assign({ taskId: null, minutes: 25 }, load(KEY_PREFS, {}));
   let timer = load(KEY_TIMER, null);
   let statsRange = 7;
   let activeTab = 'timer';
@@ -60,10 +70,14 @@
   [
     'loadingView', 'authView', 'appView', 'tabbar', 'googleBtn', 'guestBtn', 'authError',
     'todayLabel', 'accountBtn', 'guestBanner', 'bannerSignIn', 'syncNote',
-    'timerTab', 'statsTab', 'taskInput', 'taskChips', 'durationChips', 'customMin',
+    'timerTab', 'tasksTab', 'statsTab', 'taskChips', 'taskCard', 'durationChips', 'customMin',
     'ringFg', 'timeText', 'ringTask', 'startBtn', 'resetBtn',
     'todayBubbles', 'todayEmpty', 'todayTotal', 'todayBreakdown', 'history', 'historyEmpty', 'weekTotal',
+    'newTaskBtn', 'taskList', 'taskListEmpty', 'archivedBox', 'archivedSummary', 'archivedList',
     'rangeSeg', 'stTotal', 'stAvg', 'stStreak', 'stBest', 'stBubbles', 'dayChart', 'chartTip', 'taskStats', 'taskStatsEmpty',
+    'taskSheet', 'taskForm', 'taskSheetTitle', 'taskName', 'targetOn', 'targetFields', 'targetHours', 'targetPeriod',
+    'taskSheetSummary', 'taskFormError', 'taskCancel', 'taskArchive',
+    'alarmSheet', 'alarmText', 'alarmProgress', 'alarmRestart', 'alarmDone',
     'sheet', 'sheetDot', 'sheetTitle', 'sheetMeta', 'sheetDelete', 'sheetClose',
     'accountSheet', 'acctAvatar', 'acctName', 'acctEmail', 'acctPlan', 'signOutBtn', 'acctClose',
     'toast',
@@ -74,22 +88,32 @@
   el.ringFg.style.strokeDasharray = CIRC;
 
   // ---------- Helpers ----------
-  function hueFor(task) {
+  function hueFromName(name) {
     let h = 0;
-    for (const c of task.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    for (const c of name.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     return h % 360;
   }
-  const colorFor = (task) => `hsl(${hueFor(task)} 70% 62%)`;
+  const hsl = (hue) => `hsl(${hue} 70% 62%)`;
 
   function dayKey(ts) {
     const d = new Date(ts);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
   function startOfDay(ts) { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d; }
+  function startOfWeek(ts) { // Monday
+    const d = startOfDay(ts);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+  }
   function fmtMin(m) {
+    m = Math.round(m);
     if (m < 60) return `${m} min`;
     const h = Math.floor(m / 60), r = m % 60;
     return r ? `${h}h ${r}m` : `${h}h`;
+  }
+  function fmtHoursShort(m) {
+    const h = m / 60;
+    return Number.isInteger(h) ? `${h}h` : `${+h.toFixed(2)}h`;
   }
   function fmtAxis(m) {
     if (m === 0) return '0';
@@ -106,14 +130,8 @@
   const fmtDay = (ts) => new Date(ts).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
   const fmtShortDate = (ts) => new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' });
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-
-  const currentTask = () => el.taskInput.value.trim() || 'Focus';
-
-  function remainingMs() {
-    if (!timer) return prefs.minutes * 60000;
-    if (timer.status === 'running') return timer.endAt - Date.now();
-    return timer.remainingMs;
-  }
+  const PERIOD_LABEL = { day: 'today', week: 'this week', total: 'in total' };
+  const PERIOD_UNIT = { day: 'per day', week: 'per week', total: 'in total' };
 
   let toastTimeout = null;
   function toast(msg) {
@@ -122,10 +140,108 @@
     clearTimeout(toastTimeout);
     toastTimeout = setTimeout(() => el.toast.classList.add('hidden'), 3000);
   }
-
   function setSync(msg) {
     el.syncNote.textContent = msg;
     el.syncNote.classList.toggle('hidden', !msg);
+  }
+
+  // ---------- Tasks ----------
+  const taskById = (id) => tasks.find((t) => t.id === id) || null;
+  const taskByName = (name) => {
+    const n = name.trim().toLowerCase();
+    return tasks.find((t) => t.name.toLowerCase() === n) || null;
+  };
+  const activeTasks = () => tasks.filter((t) => !t.archived).sort((a, b) => a.createdAt - b.createdAt);
+
+  function taskOfSession(s) {
+    return (s.taskId && taskById(s.taskId)) || taskByName(s.task || '') || null;
+  }
+  function colorOfSession(s) {
+    const t = taskOfSession(s);
+    return hsl(t ? t.hue : hueFromName(s.task || ''));
+  }
+  function nameOfSession(s) {
+    const t = taskOfSession(s);
+    return t ? t.name : s.task;
+  }
+
+  function makeTask(name, targetMinutes = null, targetPeriod = null) {
+    const now = Date.now();
+    return {
+      id: newId(), name: name.trim().slice(0, 40), hue: hueFromName(name),
+      targetMinutes, targetPeriod, archived: false, createdAt: now, updatedAt: now,
+    };
+  }
+
+  function putTask(task) {
+    task.updatedAt = Date.now();
+    const i = tasks.findIndex((t) => t.id === task.id);
+    if (i >= 0) tasks[i] = task; else tasks.push(task);
+    if (mode === 'cloud') pending.taskUpserts[task.id] = task;
+  }
+
+  // Older sessions only have a task name: make sure each name has a task.
+  function ensureTasksFromSessions() {
+    let created = false;
+    for (const s of sessions) {
+      if (!taskOfSession(s) && s.task) {
+        const t = makeTask(s.task);
+        t.createdAt = s.completedAt;
+        putTask(t);
+        created = true;
+      }
+    }
+    return created;
+  }
+
+  function minutesForTask(task, period) {
+    let since = 0;
+    if (period === 'day') since = startOfDay(Date.now()).getTime();
+    else if (period === 'week') since = startOfWeek(Date.now()).getTime();
+    let total = 0;
+    for (const s of sessions) {
+      if (s.completedAt >= since && taskOfSession(s) === task) total += s.minutes;
+    }
+    return total;
+  }
+  function countForTask(task) {
+    return sessions.reduce((n, s) => n + (taskOfSession(s) === task ? 1 : 0), 0);
+  }
+
+  function progressOf(task) {
+    if (!task || !task.targetMinutes || !task.targetPeriod) return null;
+    const done = minutesForTask(task, task.targetPeriod);
+    const pct = Math.min(100, Math.round((done / task.targetMinutes) * 100));
+    return { done, target: task.targetMinutes, pct, reached: done >= task.targetMinutes, period: task.targetPeriod };
+  }
+
+  // A progress block: "3h 20m of 10h this week" + bar
+  function progressBlock(task, { compact = false } = {}) {
+    const wrap = document.createElement('div');
+    wrap.className = 'progress-block' + (compact ? ' compact' : '');
+    const p = progressOf(task);
+    if (!p) return null;
+    const label = document.createElement('div');
+    label.className = 'progress-label';
+    const left = document.createElement('span');
+    left.textContent = `${fmtMin(p.done)} of ${fmtHoursShort(p.target)} ${PERIOD_LABEL[p.period]}`;
+    const right = document.createElement('span');
+    right.className = 'progress-pct';
+    right.textContent = p.reached ? 'Target reached 🎉' : `${p.pct}%`;
+    label.append(left, right);
+    const bar = document.createElement('div');
+    bar.className = 'progress-bar';
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    bar.setAttribute('aria-valuenow', String(p.pct));
+    bar.setAttribute('aria-label', `${task.name} target progress`);
+    const fill = document.createElement('span');
+    fill.style.width = `${Math.max(p.pct, p.done > 0 ? 2 : 0)}%`;
+    fill.style.background = hsl(task.hue);
+    bar.appendChild(fill);
+    wrap.append(label, bar);
+    return wrap;
   }
 
   // ---------- Views ----------
@@ -170,13 +286,24 @@
     }
   }
 
+  function afterDataLoaded() {
+    if (ensureTasksFromSessions()) persist();
+    if (!taskById(prefs.taskId) || taskById(prefs.taskId).archived) {
+      const first = activeTasks()[0];
+      prefs.taskId = first ? first.id : null;
+      save(KEY_PREFS, prefs);
+    }
+  }
+
   // ---------- Modes ----------
   function enterGuest() {
     mode = 'guest';
     user = null;
     sessions = load(KEY_GUEST, []);
-    pending = { inserts: [], deletes: [] };
+    tasks = load(KEY_GUEST_TASKS, []);
+    pending = emptyPending();
     save(KEY_MODE, 'guest');
+    afterDataLoaded();
     setSync('');
     showView('app');
     renderAccount();
@@ -190,21 +317,33 @@
     user = u;
     save(KEY_MODE, null);
     sessions = load(cacheKey(u.id), []);
-    pending = load(pendingKey(u.id), { inserts: [], deletes: [] });
+    tasks = load(taskCacheKey(u.id), []);
+    pending = Object.assign(emptyPending(), load(pendingKey(u.id), {}));
 
-    // Bring any guest sessions from this device into the account.
-    const guest = load(KEY_GUEST, []);
+    // Bring guest tasks and sessions from this device into the account.
+    const guestTasks = load(KEY_GUEST_TASKS, []);
+    const guestSessions = load(KEY_GUEST, []);
     let imported = 0;
-    if (guest.length) {
+    for (const gt of guestTasks) {
+      const existing = taskByName(gt.name);
+      if (existing) {
+        for (const s of guestSessions) if (s.taskId === gt.id) s.taskId = existing.id;
+      } else {
+        putTask(gt);
+      }
+    }
+    if (guestSessions.length) {
       const have = new Set(sessions.map((s) => s.id));
-      for (const s of guest) {
+      for (const s of guestSessions) {
         if (!have.has(s.id)) { sessions.push(s); pending.inserts.push(s); imported++; }
       }
       sessions.sort((a, b) => a.completedAt - b.completedAt);
-      save(KEY_GUEST, null);
     }
-    persist();
+    save(KEY_GUEST, null);
+    save(KEY_GUEST_TASKS, null);
 
+    afterDataLoaded();
+    persist();
     showView('app');
     renderAccount();
     renderAll();
@@ -230,9 +369,10 @@
 
   async function signOut() {
     closeSheets();
-    if (user) save(cacheKey(user.id), null); // keep the pending queue so nothing unsynced is lost
+    if (user) { save(cacheKey(user.id), null); save(taskCacheKey(user.id), null); }
     try { await sb.auth.signOut(); } catch { /* offline: local session is still cleared */ }
     sessions = [];
+    tasks = [];
     showAuth();
   }
 
@@ -248,10 +388,19 @@
   function persist() {
     if (mode === 'guest') {
       save(KEY_GUEST, sessions);
+      save(KEY_GUEST_TASKS, tasks);
     } else if (mode === 'cloud' && user) {
       save(cacheKey(user.id), sessions);
+      save(taskCacheKey(user.id), tasks);
       save(pendingKey(user.id), pending);
     }
+  }
+
+  function saveTaskAndSync(task) {
+    putTask(task);
+    persist();
+    renderAll();
+    if (mode === 'cloud') flush();
   }
 
   function addSession(s) {
@@ -295,11 +444,30 @@
 
   async function flushOnce() {
     try {
+      const taskBatch = Object.values(pending.taskUpserts);
+      if (taskBatch.length) {
+        const rows = taskBatch.map((t) => ({
+          client_id: t.id,
+          name: t.name.slice(0, 40),
+          hue: t.hue,
+          target_minutes: t.targetMinutes || null,
+          target_period: t.targetMinutes ? t.targetPeriod : null,
+          archived: !!t.archived,
+          created_at: new Date(t.createdAt).toISOString(),
+          updated_at: new Date(t.updatedAt).toISOString(),
+        }));
+        const { error } = await sb.from('tasks').upsert(rows, { onConflict: 'user_id,client_id' });
+        if (error) throw error;
+        for (const t of taskBatch) {
+          if (pending.taskUpserts[t.id] === t) delete pending.taskUpserts[t.id];
+        }
+      }
       if (pending.inserts.length) {
         const batch = pending.inserts.slice();
         const rows = batch.map((s) => ({
           client_id: s.id,
-          task: s.task.slice(0, 40),
+          task: (nameOfSession(s) || 'Focus').slice(0, 40),
+          task_id: s.taskId || (taskOfSession(s) ? taskOfSession(s).id : null),
           minutes: Math.max(1, Math.min(240, s.minutes)),
           completed_at: new Date(s.completedAt).toISOString(),
         }));
@@ -324,25 +492,48 @@
     }
   }
 
-  async function pull() {
-    if (mode !== 'cloud') return;
-    const since = startOfDay(Date.now());
-    since.setDate(since.getDate() - 120); // enough for stats (90 days) + history
+  async function pullAll(table, columns, orderCol) {
     const all = [];
     const PAGE = 1000;
     for (let from = 0; ; from += PAGE) {
-      const { data, error } = await sb.from('sessions')
-        .select('id, client_id, task, minutes, completed_at')
-        .gte('completed_at', since.toISOString())
-        .order('completed_at', { ascending: true })
+      const { data, error } = await sb.from(table).select(columns)
+        .order(orderCol, { ascending: true })
         .range(from, from + PAGE - 1);
       if (error) throw error;
       all.push(...data);
       if (data.length < PAGE) break;
     }
-    const server = all.map((r) => ({
+    return all;
+  }
+
+  async function pull() {
+    if (mode !== 'cloud') return;
+    const [taskRows, sessionRows] = await Promise.all([
+      pullAll('tasks', 'client_id, name, hue, target_minutes, target_period, archived, created_at, updated_at', 'created_at'),
+      pullAll('sessions', 'id, client_id, task, task_id, minutes, completed_at', 'completed_at'),
+    ]);
+
+    const serverTasks = taskRows.map((r) => ({
+      id: r.client_id,
+      name: r.name,
+      hue: r.hue,
+      targetMinutes: r.target_minutes,
+      targetPeriod: r.target_period,
+      archived: r.archived,
+      createdAt: Date.parse(r.created_at),
+      updatedAt: Date.parse(r.updated_at),
+    }));
+    const pendingTasks = pending.taskUpserts;
+    const merged = serverTasks.map((t) => pendingTasks[t.id] || t);
+    for (const id of Object.keys(pendingTasks)) {
+      if (!merged.some((t) => t.id === id)) merged.push(pendingTasks[id]);
+    }
+    tasks = merged;
+
+    const server = sessionRows.map((r) => ({
       id: r.client_id || r.id,
       task: r.task,
+      taskId: r.task_id || null,
       minutes: r.minutes,
       completedAt: Date.parse(r.completed_at),
     }));
@@ -352,8 +543,11 @@
       ...server.filter((s) => !deleted.has(s.id)),
       ...pending.inserts.filter((s) => !serverIds.has(s.id)),
     ].sort((a, b) => a.completedAt - b.completedAt);
+
+    afterDataLoaded();
     persist();
     renderAll();
+    if (Object.keys(pending.taskUpserts).length) flush();
   }
 
   let lastSync = 0;
@@ -368,30 +562,54 @@
     }
   }
 
-  // ---------- Sound / vibration / notification ----------
+  // ---------- Sound: alarm ----------
+  // The alarm is scheduled on the audio clock when the timer starts, so it rings
+  // at the right moment even if the page's timers are slowed in the background.
   let audioCtx = null;
+  let alarmNodes = [];
+  let alarmGain = null;
+  const ALARM_SECONDS = 60;
+
   function unlockAudio() {
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === 'suspended') audioCtx.resume();
     } catch { audioCtx = null; }
   }
-  function chime() {
+
+  function scheduleAlarm(atMs) {
+    cancelAlarm();
     if (!audioCtx) return;
-    [660, 880, 1100].forEach((freq, i) => {
-      const t = audioCtx.currentTime + i * 0.18;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
-      osc.connect(gain).connect(audioCtx.destination);
-      osc.start(t);
-      osc.stop(t + 0.55);
-    });
+    const startAt = audioCtx.currentTime + Math.max(0, (atMs - Date.now()) / 1000);
+    alarmGain = audioCtx.createGain();
+    alarmGain.gain.value = 1;
+    alarmGain.connect(audioCtx.destination);
+    // A "beep-beep-beep ... pause" pattern every 1.2 s for ALARM_SECONDS.
+    for (let t = 0; t < ALARM_SECONDS; t += 1.2) {
+      [0, 0.18, 0.36].forEach((offset, i) => {
+        const at = startAt + t + offset;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.value = i === 2 ? 1175 : 988;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.18, at + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+        osc.connect(g).connect(alarmGain);
+        osc.start(at);
+        osc.stop(at + 0.15);
+        alarmNodes.push(osc);
+      });
+    }
   }
+
+  function cancelAlarm() {
+    for (const n of alarmNodes) { try { n.stop(); } catch { /* already stopped */ } }
+    alarmNodes = [];
+    if (alarmGain) { try { alarmGain.disconnect(); } catch { /* ignore */ } alarmGain = null; }
+    if (navigator.vibrate) navigator.vibrate(0);
+  }
+
   function askNotifyPermission() {
     if ('Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {});
@@ -400,7 +618,13 @@
   function notify(session) {
     try {
       if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-        new Notification('Session complete 🎉', { body: `${session.minutes} min of ${session.task}`, icon: 'icons/icon-192.png' });
+        const n = new Notification("Time's up! ⏰", {
+          body: `${session.minutes} min of ${nameOfSession(session)} done. Tap to restart or finish.`,
+          icon: 'icons/icon-192.png',
+          requireInteraction: true,
+          tag: 'deepdots-alarm',
+        });
+        n.onclick = () => { window.focus(); n.close(); };
       }
     } catch { /* some webviews don't support it */ }
   }
@@ -419,19 +643,39 @@
     if (!timer || timer.status !== 'running') stopLoop();
   }
 
+  function remainingMs() {
+    if (!timer) return prefs.minutes * 60000;
+    if (timer.status === 'running') return timer.endAt - Date.now();
+    return timer.remainingMs;
+  }
+
+  function startTimerFor(task, minutes) {
+    unlockAudio();
+    const durationMs = minutes * 60000;
+    timer = { status: 'running', taskId: task.id, taskName: task.name, durationMs, endAt: Date.now() + durationMs };
+    save(KEY_TIMER, timer);
+    scheduleAlarm(timer.endAt);
+    askNotifyPermission();
+    renderTimer();
+    startLoop();
+  }
+
   function startOrPause() {
     unlockAudio();
     if (!timer) {
-      const task = currentTask();
-      prefs.task = task;
-      save(KEY_PREFS, prefs);
-      const durationMs = prefs.minutes * 60000;
-      timer = { status: 'running', task, durationMs, endAt: Date.now() + durationMs };
-      askNotifyPermission();
-    } else if (timer.status === 'running') {
-      timer = { status: 'paused', task: timer.task, durationMs: timer.durationMs, remainingMs: timer.endAt - Date.now() };
+      const task = taskById(prefs.taskId);
+      if (!task || task.archived) { openTaskSheet(null); return; }
+      startTimerFor(task, prefs.minutes);
+      return;
+    }
+    if (timer.status === 'running') {
+      timer = { ...timer, status: 'paused', remainingMs: timer.endAt - Date.now() };
+      delete timer.endAt;
+      cancelAlarm();
     } else {
-      timer = { status: 'running', task: timer.task, durationMs: timer.durationMs, endAt: Date.now() + timer.remainingMs };
+      timer = { ...timer, status: 'running', endAt: Date.now() + timer.remainingMs };
+      delete timer.remainingMs;
+      scheduleAlarm(timer.endAt);
     }
     save(KEY_TIMER, timer);
     renderTimer();
@@ -441,62 +685,103 @@
   function resetTimer() {
     timer = null;
     save(KEY_TIMER, null);
+    cancelAlarm();
     stopLoop();
     renderTimer();
   }
 
-  // A timer that finished while the app was closed becomes a dot now.
   function resumeTimer() {
     if (!timer || timer.status !== 'running') return;
     if (remainingMs() <= 0) completeSession();
-    else startLoop();
+    else startLoop(); // the alarm can't be pre-scheduled after a reload until the user taps something
   }
 
   function completeSession() {
+    const task = taskById(timer.taskId) || taskByName(timer.taskName || '') || null;
     const session = {
       id: newId(),
-      task: timer.task,
+      task: task ? task.name : (timer.taskName || 'Focus'),
+      taskId: task ? task.id : null,
       minutes: Math.round(timer.durationMs / 60000),
       completedAt: Math.min(Date.now(), timer.endAt), // real end time even if the app was closed
     };
+    const finishedLate = Date.now() - timer.endAt > 90 * 1000;
     timer = null;
     save(KEY_TIMER, null);
     stopLoop();
 
-    chime();
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-    notify(session);
-    toast(`Nice! +${session.minutes} min of ${session.task}. New dot added`);
     addSession(session);
+    if (!finishedLate) {
+      // If the alarm wasn't pre-scheduled (e.g. after a reload), try to start it now.
+      if (!alarmNodes.length) scheduleAlarm(Date.now());
+      if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400, 200, 400]);
+      notify(session);
+      openAlarmSheet(session);
+    } else {
+      toast(`Finished while you were away: +${session.minutes} min of ${session.task}`);
+    }
   }
+
+  // ---------- Alarm sheet ----------
+  let alarmSession = null;
+  function openAlarmSheet(session) {
+    alarmSession = session;
+    const task = taskOfSession(session);
+    el.alarmText.textContent = `${session.minutes} min of ${nameOfSession(session)} done. New dot added!`;
+    el.alarmRestart.textContent = `↻ Restart ${session.minutes} min`;
+    el.alarmProgress.innerHTML = '';
+    const block = task ? progressBlock(task) : null;
+    if (block) el.alarmProgress.appendChild(block);
+    el.alarmProgress.classList.toggle('hidden', !block);
+    el.alarmSheet.classList.remove('hidden');
+    el.alarmRestart.focus();
+  }
+  function closeAlarmSheet() {
+    cancelAlarm();
+    el.alarmSheet.classList.add('hidden');
+  }
+  el.alarmRestart.addEventListener('click', () => {
+    const s = alarmSession;
+    closeAlarmSheet();
+    const task = s && (taskOfSession(s));
+    if (task && !task.archived) {
+      prefs.taskId = task.id;
+      prefs.minutes = s.minutes;
+      save(KEY_PREFS, prefs);
+      renderAll();
+      startTimerFor(task, s.minutes);
+    }
+  });
+  el.alarmDone.addEventListener('click', closeAlarmSheet);
 
   // ---------- Render: timer tab ----------
   function renderTimer() {
     const total = timer ? timer.durationMs : prefs.minutes * 60000;
     const rem = Math.max(0, remainingMs());
-    const task = timer ? timer.task : currentTask();
+    const selected = taskById(prefs.taskId);
+    const task = timer ? (taskById(timer.taskId) || { name: timer.taskName, hue: hueFromName(timer.taskName || '') }) : selected;
+    const name = task ? task.name : '';
 
     el.timeText.textContent = fmtClock(rem);
     el.ringFg.style.strokeDashoffset = CIRC * (1 - (total ? rem / total : 1));
-    el.ringFg.style.stroke = colorFor(task);
+    el.ringFg.style.stroke = task ? hsl(task.hue) : 'var(--accent)';
 
     if (!timer) {
-      el.ringTask.textContent = 'Ready';
-      el.startBtn.textContent = 'Start';
+      el.ringTask.textContent = task ? name : 'Create a task to start';
+      el.startBtn.textContent = task ? 'Start' : '+ New task';
     } else if (timer.status === 'running') {
-      el.ringTask.textContent = task;
+      el.ringTask.textContent = name;
       el.startBtn.textContent = 'Pause';
     } else {
-      el.ringTask.textContent = `Paused · ${task}`;
+      el.ringTask.textContent = `Paused · ${name}`;
       el.startBtn.textContent = 'Resume';
     }
 
     const locked = !!timer;
-    el.taskInput.disabled = locked;
     el.customMin.disabled = locked;
     el.timerTab.querySelectorAll('.chip').forEach((b) => { b.disabled = locked; });
 
-    document.title = timer && timer.status === 'running' ? `${fmtClock(rem)} · ${task}` : 'Deepdots';
+    document.title = timer && timer.status === 'running' ? `${fmtClock(rem)} · ${name}` : 'Deepdots';
   }
 
   function renderDurationChips() {
@@ -508,67 +793,98 @@
     });
     el.customMin.classList.toggle('active', !matched);
     if (!matched) el.customMin.value = prefs.minutes;
+    else if (document.activeElement !== el.customMin) el.customMin.value = '';
   }
 
   function renderTaskChips() {
-    const seen = new Set();
-    const list = [];
-    for (let i = sessions.length - 1; i >= 0 && list.length < 6; i--) {
-      const t = sessions[i].task;
-      if (!seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); list.push(t); }
-    }
-    for (const t of ['Study', 'Work', 'Reading']) {
-      if (list.length >= 6) break;
-      if (!seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); list.push(t); }
-    }
     el.taskChips.innerHTML = '';
-    const current = currentTask().toLowerCase();
-    for (const t of list) {
+    for (const t of activeTasks()) {
       const b = document.createElement('button');
-      b.className = 'chip' + (t.toLowerCase() === current ? ' active' : '');
+      b.className = 'chip' + (t.id === prefs.taskId ? ' active' : '');
       const dot = document.createElement('span');
       dot.className = 'dot';
-      dot.style.background = colorFor(t);
-      b.append(dot, document.createTextNode(t));
+      dot.style.background = hsl(t.hue);
+      b.append(dot, document.createTextNode(t.name));
       b.disabled = !!timer;
       b.addEventListener('click', () => {
-        el.taskInput.value = t;
-        prefs.task = t;
+        prefs.taskId = t.id;
         save(KEY_PREFS, prefs);
         renderTaskChips();
+        renderTaskCard();
         renderTimer();
       });
       el.taskChips.appendChild(b);
     }
+    const add = document.createElement('button');
+    add.className = 'chip add-chip';
+    add.textContent = '+ New task';
+    add.disabled = !!timer;
+    add.addEventListener('click', () => openTaskSheet(null));
+    el.taskChips.appendChild(add);
   }
 
-  function makeBubble(s, { small = false, pop = false } = {}) {
+  function renderTaskCard() {
+    const task = taskById(prefs.taskId);
+    el.taskCard.innerHTML = '';
+    if (!task) { el.taskCard.classList.add('hidden'); return; }
+    el.taskCard.classList.remove('hidden');
+
+    const block = progressBlock(task);
+    if (block) {
+      el.taskCard.appendChild(block);
+    } else {
+      const row = document.createElement('div');
+      row.className = 'progress-label';
+      const left = document.createElement('span');
+      left.textContent = `${fmtMin(minutesForTask(task, 'day'))} today · ${fmtMin(minutesForTask(task, 'total'))} total`;
+      const set = document.createElement('button');
+      set.className = 'link-btn tiny';
+      set.textContent = 'Set a target';
+      set.addEventListener('click', () => openTaskSheet(task, { focusTarget: true }));
+      row.append(left, set);
+      el.taskCard.appendChild(row);
+    }
+  }
+
+  function makeDot(s, { small = false, pop = false } = {}) {
     const b = document.createElement('button');
     const size = small
       ? Math.max(26, Math.min(56, 22 + s.minutes * 0.6))
       : Math.max(40, Math.min(96, 30 + s.minutes * 1.1));
     b.className = 'bubble' + (small ? ' small' : '') + (pop ? ' pop' : '');
     b.style.width = b.style.height = `${size}px`;
-    b.style.background = colorFor(s.task);
+    b.style.background = colorOfSession(s);
     b.textContent = s.minutes;
-    b.title = `${s.task} · ${s.minutes} min · ${fmtTime(s.completedAt)}`;
+    b.title = `${nameOfSession(s)} · ${s.minutes} min · ${fmtTime(s.completedAt)}`;
     b.setAttribute('aria-label', b.title);
     b.addEventListener('click', () => openSheet(s));
     return b;
   }
 
-  function breakdownRow(task, min, max, pct) {
+  function breakdownRow(name, color, min, max, pct) {
     const row = document.createElement('div');
     row.className = 'brow';
     row.innerHTML = '<span class="name"><span class="dot"></span><span class="nm"></span></span><span class="bar"><span></span></span><span class="val"></span>' + (pct !== undefined ? '<span class="pct"></span>' : '');
-    row.querySelector('.dot').style.background = colorFor(task);
-    row.querySelector('.nm').textContent = task;
+    row.querySelector('.dot').style.background = color;
+    row.querySelector('.nm').textContent = name;
     const fill = row.querySelector('.bar span');
     fill.style.width = `${Math.max(2, (min / max) * 100)}%`;
-    fill.style.background = colorFor(task);
+    fill.style.background = color;
     row.querySelector('.val').textContent = fmtMin(min);
     if (pct !== undefined) row.querySelector('.pct').textContent = `${pct}%`;
     return row;
+  }
+
+  function groupByTask(list) {
+    const map = new Map();
+    for (const s of list) {
+      const t = taskOfSession(s);
+      const key = t ? t.id : `name:${s.task}`;
+      const v = map.get(key) || { name: nameOfSession(s), color: colorOfSession(s), minutes: 0 };
+      v.minutes += s.minutes;
+      map.set(key, v);
+    }
+    return [...map.values()].sort((a, b) => b.minutes - a.minutes);
   }
 
   function renderToday(newSessionId) {
@@ -577,15 +893,13 @@
     const totalMin = today.reduce((a, s) => a + s.minutes, 0);
 
     el.todayBubbles.innerHTML = '';
-    today.forEach((s) => el.todayBubbles.appendChild(makeBubble(s, { pop: s.id === newSessionId })));
+    today.forEach((s) => el.todayBubbles.appendChild(makeDot(s, { pop: s.id === newSessionId })));
     el.todayEmpty.classList.toggle('hidden', today.length > 0);
     el.todayTotal.textContent = `${fmtMin(totalMin)}${today.length ? ` · ${today.length} ${today.length === 1 ? 'dot' : 'dots'}` : ''}`;
 
-    const byTask = new Map();
-    for (const s of today) byTask.set(s.task, (byTask.get(s.task) || 0) + s.minutes);
-    const rows = [...byTask.entries()].sort((a, b) => b[1] - a[1]);
+    const rows = groupByTask(today);
     el.todayBreakdown.innerHTML = '';
-    if (rows.length > 1) rows.forEach(([task, min]) => el.todayBreakdown.appendChild(breakdownRow(task, min, rows[0][1])));
+    if (rows.length > 1) rows.forEach((r) => el.todayBreakdown.appendChild(breakdownRow(r.name, r.color, r.minutes, rows[0].minutes)));
   }
 
   function renderHistory() {
@@ -611,7 +925,7 @@
       head.querySelector('.t').textContent = fmtMin(total);
       const wrap = document.createElement('div');
       wrap.className = 'bubbles';
-      list.forEach((s) => wrap.appendChild(makeBubble(s, { small: true })));
+      list.forEach((s) => wrap.appendChild(makeDot(s, { small: true })));
       day.append(head, wrap);
       el.history.appendChild(day);
     }
@@ -622,6 +936,183 @@
     const weekMin = sessions.filter((s) => s.completedAt >= weekAgo.getTime()).reduce((a, s) => a + s.minutes, 0);
     el.weekTotal.textContent = weekMin ? `7 days: ${fmtMin(weekMin)}` : '';
   }
+
+  // ---------- Render: tasks tab ----------
+  function statCell(label, value) {
+    const c = document.createElement('div');
+    c.className = 'mini-stat';
+    const v = document.createElement('div');
+    v.className = 'mini-value';
+    v.textContent = value;
+    const l = document.createElement('div');
+    l.className = 'mini-label';
+    l.textContent = label;
+    c.append(v, l);
+    return c;
+  }
+
+  function taskCardEl(task) {
+    const card = document.createElement('button');
+    card.className = 'task-card';
+    card.setAttribute('aria-label', `Edit ${task.name}`);
+
+    const head = document.createElement('div');
+    head.className = 'task-card-head';
+    const dot = document.createElement('span');
+    dot.className = 'dot big-dot';
+    dot.style.background = hsl(task.hue);
+    const name = document.createElement('span');
+    name.className = 'task-card-name';
+    name.textContent = task.name;
+    const target = document.createElement('span');
+    target.className = 'task-card-target';
+    target.textContent = task.targetMinutes ? `Target ${fmtHoursShort(task.targetMinutes)} ${PERIOD_UNIT[task.targetPeriod]}` : 'No target';
+    head.append(dot, name, target);
+    card.appendChild(head);
+
+    const block = progressBlock(task, { compact: true });
+    if (block) card.appendChild(block);
+
+    const stats = document.createElement('div');
+    stats.className = 'mini-stats';
+    const n = countForTask(task);
+    stats.append(
+      statCell('Today', fmtMin(minutesForTask(task, 'day'))),
+      statCell('This week', fmtMin(minutesForTask(task, 'week'))),
+      statCell('All time', fmtMin(minutesForTask(task, 'total'))),
+      statCell(n === 1 ? 'Dot' : 'Dots', String(n)),
+    );
+    card.appendChild(stats);
+    card.addEventListener('click', () => openTaskSheet(task));
+    return card;
+  }
+
+  function renderTasksTab() {
+    const list = activeTasks();
+    el.taskList.innerHTML = '';
+    list.forEach((t) => el.taskList.appendChild(taskCardEl(t)));
+    el.taskListEmpty.classList.toggle('hidden', list.length > 0);
+
+    const archived = tasks.filter((t) => t.archived);
+    el.archivedBox.classList.toggle('hidden', archived.length === 0);
+    el.archivedSummary.textContent = `Archived (${archived.length})`;
+    el.archivedList.innerHTML = '';
+    for (const t of archived) {
+      const row = document.createElement('div');
+      row.className = 'archived-row';
+      const name = document.createElement('span');
+      name.innerHTML = '<span class="dot"></span> ';
+      name.querySelector('.dot').style.background = hsl(t.hue);
+      name.append(document.createTextNode(`${t.name} · ${fmtMin(minutesForTask(t, 'total'))}`));
+      const btn = document.createElement('button');
+      btn.className = 'link-btn tiny';
+      btn.textContent = 'Restore';
+      btn.addEventListener('click', () => {
+        saveTaskAndSync({ ...t, archived: false });
+        toast(`${t.name} restored`);
+      });
+      row.append(name, btn);
+      el.archivedList.appendChild(row);
+    }
+  }
+
+  // ---------- Task sheet (create / edit) ----------
+  let editingTask = null;
+  function openTaskSheet(task, { focusTarget = false } = {}) {
+    editingTask = task;
+    el.taskSheetTitle.textContent = task ? 'Edit task' : 'New task';
+    el.taskName.value = task ? task.name : '';
+    const hasTarget = !!(task && task.targetMinutes);
+    el.targetOn.checked = hasTarget || focusTarget;
+    el.targetHours.value = hasTarget ? +(task.targetMinutes / 60).toFixed(2) : 2;
+    el.targetPeriod.value = hasTarget ? task.targetPeriod : 'week';
+    el.targetFields.classList.toggle('hidden', !el.targetOn.checked);
+    el.taskFormError.classList.add('hidden');
+    el.taskArchive.classList.toggle('hidden', !task);
+
+    el.taskSheetSummary.innerHTML = '';
+    if (task) {
+      const stats = document.createElement('div');
+      stats.className = 'mini-stats';
+      const n = countForTask(task);
+      stats.append(
+        statCell('Today', fmtMin(minutesForTask(task, 'day'))),
+        statCell('This week', fmtMin(minutesForTask(task, 'week'))),
+        statCell('All time', fmtMin(minutesForTask(task, 'total'))),
+        statCell(n === 1 ? 'Dot' : 'Dots', String(n)),
+      );
+      el.taskSheetSummary.appendChild(stats);
+      const block = progressBlock(task);
+      if (block) el.taskSheetSummary.appendChild(block);
+    }
+    el.taskSheetSummary.classList.toggle('hidden', !task);
+
+    el.taskSheet.classList.remove('hidden');
+    setTimeout(() => (focusTarget ? el.targetHours : el.taskName).focus(), 50);
+  }
+  function closeTaskSheet() {
+    editingTask = null;
+    el.taskSheet.classList.add('hidden');
+  }
+
+  el.targetOn.addEventListener('change', () => {
+    el.targetFields.classList.toggle('hidden', !el.targetOn.checked);
+    if (el.targetOn.checked) el.targetHours.focus();
+  });
+
+  el.taskForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = el.taskName.value.trim();
+    const showError = (msg) => {
+      el.taskFormError.textContent = msg;
+      el.taskFormError.classList.remove('hidden');
+    };
+    if (!name) return showError('Give the task a name.');
+    const clash = tasks.find((t) => !t.archived && t.name.toLowerCase() === name.toLowerCase() && (!editingTask || t.id !== editingTask.id));
+    if (clash) return showError(`You already have a task called "${clash.name}".`);
+
+    let targetMinutes = null;
+    let targetPeriod = null;
+    if (el.targetOn.checked) {
+      const hours = Number(el.targetHours.value);
+      if (!(hours > 0)) return showError('Enter a target in hours, for example 2 or 1.5.');
+      targetMinutes = Math.round(hours * 60);
+      targetPeriod = el.targetPeriod.value;
+    }
+
+    let task;
+    if (editingTask) {
+      task = { ...editingTask, name, targetMinutes, targetPeriod };
+    } else {
+      // Re-use an archived task with the same name instead of making a duplicate.
+      const old = tasks.find((t) => t.archived && t.name.toLowerCase() === name.toLowerCase());
+      task = old ? { ...old, name, targetMinutes, targetPeriod, archived: false } : makeTask(name, targetMinutes, targetPeriod);
+    }
+    const isNew = !editingTask;
+    closeTaskSheet();
+    saveTaskAndSync(task);
+    if (isNew) {
+      prefs.taskId = task.id;
+      save(KEY_PREFS, prefs);
+      renderAll();
+      toast(`Task "${task.name}" ready. Pick a duration and press Start.`);
+    }
+  });
+
+  el.taskCancel.addEventListener('click', closeTaskSheet);
+  el.taskArchive.addEventListener('click', () => {
+    if (!editingTask) return;
+    if (timer && timer.taskId === editingTask.id) {
+      el.taskFormError.textContent = 'Stop the timer for this task before archiving it.';
+      el.taskFormError.classList.remove('hidden');
+      return;
+    }
+    const t = { ...editingTask, archived: true };
+    closeTaskSheet();
+    saveTaskAndSync(t);
+    if (prefs.taskId === t.id) { afterDataLoaded(); renderAll(); }
+    toast(`${t.name} archived. Its dots are kept.`);
+  });
 
   // ---------- Render: stats tab ----------
   function dailyTotals(range) {
@@ -646,7 +1137,7 @@
 
   function currentStreak(byDay) {
     const d = startOfDay(Date.now());
-    if (!byDay.has(dayKey(d))) d.setDate(d.getDate() - 1); // today not done yet: streak still alive
+    if (!byDay.has(dayKey(d))) d.setDate(d.getDate() - 1);
     let n = 0;
     while (byDay.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
     return n;
@@ -683,16 +1174,10 @@
 
     drawDayChart(days);
 
-    // By task
     const start = days[0].date;
-    const byTask = new Map();
-    for (const s of sessions) {
-      if (s.completedAt < start) continue;
-      byTask.set(s.task, (byTask.get(s.task) || 0) + s.minutes);
-    }
-    const rows = [...byTask.entries()].sort((a, b) => b[1] - a[1]);
+    const rows = groupByTask(sessions.filter((s) => s.completedAt >= start));
     el.taskStats.innerHTML = '';
-    rows.forEach(([task, min]) => el.taskStats.appendChild(breakdownRow(task, min, rows[0][1], Math.round((min / total) * 100))));
+    rows.forEach((r) => el.taskStats.appendChild(breakdownRow(r.name, r.color, r.minutes, rows[0].minutes, Math.round((r.minutes / total) * 100))));
     el.taskStatsEmpty.classList.toggle('hidden', rows.length > 0);
   }
 
@@ -713,7 +1198,6 @@
 
     const svg = mk('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Focus minutes per day' });
 
-    // Grid + y labels
     for (let v = 0; v <= top; v += step) {
       svg.appendChild(mk('line', { class: 'grid', x1: padL, x2: W - padR, y1: y(v), y2: y(v) }));
       const t = mk('text', { class: 'axis-label', x: padL - 10, y: y(v) + 7, 'text-anchor': 'end' });
@@ -721,7 +1205,6 @@
       svg.appendChild(t);
     }
 
-    // X labels: every day for 7, sparser for longer ranges (always includes today)
     const every = days.length <= 7 ? 1 : days.length <= 30 ? 5 : 15;
     days.forEach((d, i) => {
       const cx = padL + band * i + band / 2;
@@ -734,8 +1217,7 @@
       }
 
       const g = mk('g', { class: 'col' });
-      const hit = mk('rect', { class: 'hit', x: padL + band * i, y: padT, width: band, height: plotH });
-      g.appendChild(hit);
+      g.appendChild(mk('rect', { class: 'hit', x: padL + band * i, y: padT, width: band, height: plotH }));
       if (d.minutes > 0) {
         const x = cx - barW / 2, yt = y(d.minutes), h = padT + plotH - yt;
         const r = Math.min(4, h, barW / 2);
@@ -755,7 +1237,6 @@
         sub.textContent = `${fmtDay(d.date)}${d.count ? ` · ${d.count} ${d.count === 1 ? 'dot' : 'dots'}` : ''}`;
         el.chartTip.appendChild(sub);
         el.chartTip.classList.remove('hidden');
-        // keep the tooltip inside the screen
         const half = el.chartTip.offsetWidth / 2;
         const left = Math.min(window.innerWidth - half - 8, Math.max(half + 8, box.left + cx * scale));
         el.chartTip.style.left = `${left}px`;
@@ -776,17 +1257,19 @@
     renderTimer();
     renderDurationChips();
     renderTaskChips();
+    renderTaskCard();
     renderToday(newSessionId);
     renderHistory();
+    if (activeTab === 'tasks') renderTasksTab();
     if (activeTab === 'stats') renderStats();
   }
 
-  // ---------- Sheets ----------
+  // ---------- Other sheets ----------
   let sheetSession = null;
   function openSheet(s) {
     sheetSession = s;
-    el.sheetDot.style.background = colorFor(s.task);
-    el.sheetTitle.textContent = `${s.task} · ${fmtMin(s.minutes)}`;
+    el.sheetDot.style.background = colorOfSession(s);
+    el.sheetTitle.textContent = `${nameOfSession(s)} · ${fmtMin(s.minutes)}`;
     el.sheetMeta.textContent = `Completed ${fmtDay(s.completedAt)} at ${fmtTime(s.completedAt)}`;
     el.sheet.classList.remove('hidden');
   }
@@ -811,6 +1294,7 @@
     sheetSession = null;
     el.sheet.classList.add('hidden');
     el.accountSheet.classList.add('hidden');
+    closeTaskSheet();
   }
 
   // ---------- Events ----------
@@ -821,7 +1305,7 @@
   el.signOutBtn.addEventListener('click', signOut);
   el.acctClose.addEventListener('click', closeSheets);
   el.sheetClose.addEventListener('click', closeSheets);
-  [el.sheet, el.accountSheet].forEach((bg) => bg.addEventListener('click', (e) => { if (e.target === bg) closeSheets(); }));
+  [el.sheet, el.accountSheet, el.taskSheet].forEach((bg) => bg.addEventListener('click', (e) => { if (e.target === bg) closeSheets(); }));
   el.sheetDelete.addEventListener('click', () => {
     if (!sheetSession) return;
     const id = sheetSession.id;
@@ -829,6 +1313,7 @@
     removeSession(id);
     toast('Dot deleted');
   });
+  el.newTaskBtn.addEventListener('click', () => openTaskSheet(null));
 
   el.startBtn.addEventListener('click', startOrPause);
   el.resetBtn.addEventListener('click', resetTimer);
@@ -850,16 +1335,16 @@
     renderDurationChips();
     renderTimer();
   });
-  el.taskInput.addEventListener('input', () => { renderTaskChips(); renderTimer(); });
-  el.taskInput.addEventListener('change', () => { prefs.task = currentTask(); save(KEY_PREFS, prefs); });
 
   el.tabbar.querySelectorAll('button').forEach((b) => {
     b.addEventListener('click', () => {
       activeTab = b.dataset.tab;
       el.tabbar.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
       el.timerTab.classList.toggle('hidden', activeTab !== 'timer');
+      el.tasksTab.classList.toggle('hidden', activeTab !== 'tasks');
       el.statsTab.classList.toggle('hidden', activeTab !== 'stats');
       el.chartTip.classList.add('hidden');
+      if (activeTab === 'tasks') renderTasksTab();
       if (activeTab === 'stats') renderStats();
       window.scrollTo(0, 0);
     });
@@ -873,16 +1358,31 @@
   });
   window.addEventListener('scroll', () => el.chartTip.classList.add('hidden'), { passive: true });
 
+  // Tapping anywhere after a reload lets us (re)arm the alarm for a running timer.
+  document.addEventListener('pointerdown', () => {
+    if (timer && timer.status === 'running' && !alarmNodes.length) {
+      unlockAudio();
+      scheduleAlarm(timer.endAt);
+    }
+  }, { capture: true });
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     onTick();
     if (mode === 'cloud' && Date.now() - lastSync > 30000) sync();
-    else if (mode) renderAll(); // e.g. the day changed while the app was in the background
+    else if (mode) renderAll();
   });
   window.addEventListener('online', () => { if (mode === 'cloud') sync(); });
 
   document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && mode && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'BUTTON') {
+    if (e.key === 'Escape') {
+      if (!el.alarmSheet.classList.contains('hidden')) closeAlarmSheet();
+      else closeSheets();
+      return;
+    }
+    const tag = document.activeElement.tagName;
+    if (e.code === 'Space' && mode && !['INPUT', 'BUTTON', 'SELECT', 'TEXTAREA'].includes(tag)
+        && el.taskSheet.classList.contains('hidden') && el.alarmSheet.classList.contains('hidden')) {
       e.preventDefault();
       startOrPause();
     }
@@ -890,8 +1390,6 @@
 
   // ---------- Boot ----------
   async function boot() {
-    el.taskInput.value = prefs.task || '';
-
     if (!CLOUD_READY) {
       enterGuest();
     } else {
@@ -900,6 +1398,7 @@
           setTimeout(() => enterCloud(session.user), 0); // don't call Supabase inside the callback
         } else if (event === 'SIGNED_OUT' && mode === 'cloud') {
           sessions = [];
+          tasks = [];
           showAuth();
         }
       });
@@ -913,13 +1412,12 @@
         showAuth(`Sign-in failed: ${params.get('error_description')}`);
       } else if (session) {
         await enterCloud(session.user);
-      } else if (load(KEY_MODE, null) === 'guest') {
+      } else if (load(KEY_MODE, null) === 'guest' || params.get('guest') === '1') {
         enterGuest();
       } else {
         showAuth();
       }
     }
-
   }
 
   boot();

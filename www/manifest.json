@@ -1,8 +1,8 @@
 {
   "name": "Deepdots",
   "short_name": "Deepdots",
-  "description": "A simple study/work timer. Every finished session becomes a dot.",
-  "start_url": "./",
+  "description": "A simple study/work timer. Every finished session becomes a dot. Create tasks and set targets.",
+  "start_url": "./app.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

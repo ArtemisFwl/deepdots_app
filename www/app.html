@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1420">
+  <meta name="description" content="Deepdots: a study and work timer. Create tasks, set targets, and turn every focused session into a dot.">
+  <title>Deepdots</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Loading -->
+  <div class="center-view" id="loadingView">
+    <img src="icons/icon.svg" alt="" class="logo pulse">
+  </div>
+
+  <!-- Login -->
+  <div class="center-view hidden" id="authView">
+    <div class="auth-card">
+      <a href="./"><img src="icons/icon.svg" alt="Deepdots home" class="logo"></a>
+      <h1>Deepdots</h1>
+      <p class="tagline">Set a timer, do the work, collect a dot.<br>Track your study and work time on every device.</p>
+      <button class="btn google" id="googleBtn">
+        <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        Continue with Google
+      </button>
+      <button class="link-btn" id="guestBtn">Try without an account</button>
+      <p class="fine">Free during beta. Your data is private to your account.<br><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></p>
+      <p class="auth-error hidden" id="authError"></p>
+    </div>
+  </div>
+
+  <!-- App -->
+  <main class="app hidden" id="appView">
+    <header class="top">
+      <div>
+        <h1>Deepdots</h1>
+        <p class="sub" id="todayLabel"></p>
+      </div>
+      <button class="account-btn" id="accountBtn" aria-label="Account"></button>
+    </header>
+
+    <div class="banner hidden" id="guestBanner">
+      <span>Guest mode: data stays on this device.</span>
+      <button class="link-btn" id="bannerSignIn">Sign in to sync</button>
+    </div>
+    <div class="sync-note hidden" id="syncNote"></div>
+
+    <!-- TIMER TAB -->
+    <div id="timerTab" class="tab">
+      <section class="card timer-card">
+        <div class="field-label">Task</div>
+        <div class="chips" id="taskChips"></div>
+
+        <div class="task-progress hidden" id="taskCard"></div>
+
+        <div class="field-label">Duration</div>
+        <div class="chips" id="durationChips">
+          <button class="chip" data-min="10">10m</button>
+          <button class="chip" data-min="15">15m</button>
+          <button class="chip" data-min="20">20m</button>
+          <button class="chip" data-min="25">25m</button>
+          <button class="chip" data-min="45">45m</button>
+          <button class="chip" data-min="60">60m</button>
+          <label class="custom">
+            <input id="customMin" type="number" min="1" max="240" inputmode="numeric" placeholder="Custom">
+            <span>min</span>
+          </label>
+        </div>
+
+        <div class="ring-wrap">
+          <svg class="ring" viewBox="0 0 220 220" aria-hidden="true">
+            <circle class="ring-bg" cx="110" cy="110" r="96"></circle>
+            <circle class="ring-fg" id="ringFg" cx="110" cy="110" r="96"></circle>
+          </svg>
+          <div class="ring-center">
+            <div class="time" id="timeText">25:00</div>
+            <div class="ring-task" id="ringTask">Ready</div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button id="startBtn" class="btn primary">Start</button>
+          <button id="resetBtn" class="btn ghost">Reset</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Today</h2>
+          <div class="total" id="todayTotal">0 min</div>
+        </div>
+        <div class="bubbles" id="todayBubbles"></div>
+        <p class="empty" id="todayEmpty">Finish a session and your first dot appears here.</p>
+        <div class="breakdown" id="todayBreakdown"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Earlier</h2>
+          <div class="total" id="weekTotal"></div>
+        </div>
+        <div id="history"></div>
+        <p class="empty" id="historyEmpty">Past days will show up here.</p>
+      </section>
+    </div>
+
+    <!-- TASKS TAB -->
+    <div id="tasksTab" class="tab hidden">
+      <div class="section-head">
+        <h2 class="page-title">Your tasks</h2>
+        <button class="btn primary small" id="newTaskBtn">+ New task</button>
+      </div>
+      <div id="taskList" class="task-list"></div>
+      <p class="empty hidden" id="taskListEmpty">No tasks yet. Create one, for example "Python" or "Deep Learning".</p>
+      <details class="archived hidden" id="archivedBox">
+        <summary id="archivedSummary">Archived</summary>
+        <div id="archivedList"></div>
+      </details>
+    </div>
+
+    <!-- STATS TAB -->
+    <div id="statsTab" class="tab hidden">
+      <div class="seg" id="rangeSeg">
+        <button data-range="7" class="active">7 days</button>
+        <button data-range="30">30 days</button>
+        <button data-range="90">90 days</button>
+      </div>
+
+      <div class="tiles">
+        <div class="tile"><div class="tile-label">Total focus</div><div class="tile-value" id="stTotal">0</div></div>
+        <div class="tile"><div class="tile-label">Daily average</div><div class="tile-value" id="stAvg">0</div></div>
+        <div class="tile"><div class="tile-label">Current streak</div><div class="tile-value" id="stStreak">0</div></div>
+        <div class="tile"><div class="tile-label">Best day</div><div class="tile-value" id="stBest">–</div></div>
+      </div>
+
+      <section class="card">
+        <div class="section-head"><h2>Focus time per day</h2><div class="total" id="stBubbles"></div></div>
+        <div class="chart" id="dayChart"></div>
+        <div class="chart-tip hidden" id="chartTip"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head"><h2>By task</h2></div>
+        <div class="breakdown" id="taskStats"></div>
+        <p class="empty hidden" id="taskStatsEmpty">No sessions in this period yet.</p>
+      </section>
+    </div>
+  </main>
+
+  <nav class="tabbar hidden" id="tabbar">
+    <button data-tab="timer" class="active">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l2.5 2M9 2h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      Timer
+    </button>
+    <button data-tab="tasks">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.6" fill="currentColor"/><circle cx="4.5" cy="12" r="1.6" fill="currentColor"/><circle cx="4.5" cy="18" r="1.6" fill="currentColor"/></svg>
+      Tasks
+    </button>
+    <button data-tab="stats">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      Stats
+    </button>
+  </nav>
+
+  <!-- Task create / edit sheet -->
+  <div class="sheet-backdrop hidden" id="taskSheet">
+    <form class="sheet left" id="taskForm" role="dialog" aria-modal="true" autocomplete="off">
+      <h3 id="taskSheetTitle">New task</h3>
+      <label class="field-label" for="taskName">Name</label>
+      <input class="text-input" id="taskName" maxlength="40" placeholder="e.g. Python, Deep Learning" required>
+
+      <label class="check-row">
+        <input type="checkbox" id="targetOn">
+        <span>Set a target</span>
+      </label>
+      <div class="target-fields hidden" id="targetFields">
+        <input class="text-input num" id="targetHours" type="number" min="0.25" max="10000" step="0.25" inputmode="decimal" value="2">
+        <span>hours</span>
+        <select class="text-input" id="targetPeriod">
+          <option value="day">per day</option>
+          <option value="week" selected>per week</option>
+          <option value="total">in total</option>
+        </select>
+      </div>
+
+      <div class="task-summary hidden" id="taskSheetSummary"></div>
+      <p class="form-error hidden" id="taskFormError"></p>
+
+      <div class="controls">
+        <button type="submit" class="btn primary" id="taskSave">Save</button>
+        <button type="button" class="btn ghost" id="taskCancel">Cancel</button>
+      </div>
+      <button type="button" class="link-btn danger-link hidden" id="taskArchive">Archive task</button>
+    </form>
+  </div>
+
+  <!-- Time's up (alarm) sheet -->
+  <div class="sheet-backdrop hidden" id="alarmSheet">
+    <div class="sheet alarm" role="alertdialog" aria-modal="true" aria-labelledby="alarmTitle">
+      <div class="alarm-icon" id="alarmIcon">⏰</div>
+      <h3 id="alarmTitle">Time's up!</h3>
+      <p id="alarmText"></p>
+      <div class="task-progress" id="alarmProgress"></div>
+      <div class="controls">
+        <button class="btn primary" id="alarmRestart">↻ Restart</button>
+        <button class="btn ghost" id="alarmDone">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dot details sheet -->
+  <div class="sheet-backdrop hidden" id="sheet">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-dot" id="sheetDot"></div>
+      <h3 id="sheetTitle"></h3>
+      <p id="sheetMeta"></p>
+      <div class="controls">
+        <button class="btn danger" id="sheetDelete">Delete</button>
+        <button class="btn ghost" id="sheetClose">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account sheet -->
+  <div class="sheet-backdrop hidden" id="accountSheet">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="avatar big" id="acctAvatar"></div>
+      <h3 id="acctName"></h3>
+      <p id="acctEmail"></p>
+      <p class="plan-pill" id="acctPlan">Free plan</p>
+      <div class="controls">
+        <button class="btn danger" id="signOutBtn">Sign out</button>
+        <button class="btn ghost" id="acctClose">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
