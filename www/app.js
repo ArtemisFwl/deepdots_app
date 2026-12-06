@@ -32,6 +32,39 @@
       })
     : null;
 
+  const APP_VERSION = '1.5.0';
+
+  // ---------- Error reporting ----------
+  // Short reports go to the client_errors table (insert-only; readable only in the
+  // Supabase dashboard). At most 5 distinct reports per page load.
+  let errorReports = 0;
+  const reportedMessages = new Set();
+  function reportError(message, detail) {
+    try {
+      if (!sb || errorReports >= 5) return;
+      const msg = String(message || 'Unknown error').slice(0, 500);
+      if (reportedMessages.has(msg)) return;
+      reportedMessages.add(msg);
+      errorReports++;
+      sb.from('client_errors').insert({
+        message: msg,
+        detail: detail ? String(detail).slice(0, 2000) : null,
+        page: (location.pathname + location.search).slice(0, 200),
+        user_agent: navigator.userAgent.slice(0, 300),
+        app_version: APP_VERSION,
+      }).then(() => {}, () => {});
+    } catch { /* never let reporting break the app */ }
+  }
+  window.addEventListener('error', (e) => reportError(e.message, (e.error && e.error.stack) || `${e.filename}:${e.lineno}`));
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason || {};
+    reportError(`Unhandled: ${r.message || r}`, r.stack || null);
+  });
+  // Network problems are normal (offline); only report real server-side errors.
+  function reportSyncError(where, e) {
+    if (navigator.onLine && e && (e.code || e.status)) reportError(`${where}: ${e.message || e.code}`, JSON.stringify(e).slice(0, 2000));
+  }
+
   // ---------- Storage ----------
   const KEY_GUEST = 'ft.sessions.v1';
   const KEY_GUEST_TASKS = 'ft.tasks.v1';
@@ -39,6 +72,7 @@
   const KEY_PREFS = 'ft.prefs.v1';
   const KEY_MODE = 'ft.mode';
   const KEY_RECENT_MSGS = 'dd.recentMessages';
+  const KEY_TIMER_CLEARED = 'ft.timerCleared';
   const cacheKey = (uid) => `ft.cache.${uid}`;
   const taskCacheKey = (uid) => `ft.taskcache.${uid}`;
   const pendingKey = (uid) => `ft.pending.${uid}`;
@@ -88,6 +122,7 @@
     'alarmSheet', 'alarmIcon', 'alarmTitle', 'alarmText', 'alarmMotivation', 'alarmProgress', 'alarmRestart', 'alarmDone',
     'sheet', 'sheetDot', 'sheetTitle', 'sheetMeta', 'sheetDelete', 'sheetClose',
     'accountSheet', 'acctAvatar', 'acctName', 'acctEmail', 'acctPlan', 'signOutBtn', 'acctClose',
+    'acctSignIn', 'exportJson', 'exportCsv', 'deleteAccountBtn', 'deleteAccountLabel', 'appVersion',
     'toast',
   ].forEach((id) => { el[id] = $(id); });
 
@@ -514,6 +549,7 @@
   }
 
   function addSession(s) {
+    if (sessions.some((x) => x.id === s.id)) { renderAll(); return; } // already saved (e.g. by another device)
     sessions.push(s);
     if (mode === 'cloud') pending.inserts.push(s);
     persist();
@@ -623,6 +659,7 @@
       return true;
     } catch (e) {
       console.warn('Sync failed', e);
+      reportSyncError('Sync failed', e);
       setSync('Offline: changes are saved and will sync when you reconnect.');
       return false;
     }
@@ -693,8 +730,9 @@
     lastSync = Date.now();
     const ok = await flush();
     if (!ok) return;
-    try { await pull(); setSync(''); } catch (e) {
+    try { await pull(); await pullTimer(); setSync(''); } catch (e) {
       console.warn('Pull failed', e);
+      reportSyncError('Pull failed', e);
       setSync('Offline: showing data saved on this device.');
     }
   }
@@ -801,11 +839,104 @@
     return timer.remainingMs;
   }
 
+  // Every change to the running timer goes through here, so other devices hear about it.
+  function setTimer(t) {
+    timer = t;
+    if (t) { t.updatedAt = Date.now(); t.synced = false; }
+    else save(KEY_TIMER_CLEARED, Date.now());
+    save(KEY_TIMER, timer);
+    pushTimer();
+  }
+
+  let pushingTimer = Promise.resolve();
+  function pushTimer() {
+    if (mode !== 'cloud' || !user) return;
+    const t = timer;
+    pushingTimer = pushingTimer.then(async () => {
+      try {
+        if (t) {
+          const { error } = await sb.from('active_timers').upsert({
+            timer_id: t.id,
+            task_id: t.taskId,
+            task_name: (t.taskName || 'Focus').slice(0, 40),
+            status: t.status,
+            duration_ms: Math.max(60000, Math.min(14400000, Math.round(t.durationMs))),
+            end_at: t.status === 'running' ? new Date(t.endAt).toISOString() : null,
+            remaining_ms: t.status === 'paused' ? Math.max(0, Math.round(t.remainingMs)) : null,
+            updated_at: new Date(t.updatedAt).toISOString(),
+          }, { onConflict: 'user_id' });
+          if (error) throw error;
+          if (timer === t) { t.synced = true; save(KEY_TIMER, timer); }
+        } else {
+          const { error } = await sb.from('active_timers').delete().eq('user_id', user.id);
+          if (error) throw error;
+        }
+      } catch (e) {
+        reportSyncError('Timer sync failed', e); // offline: reconciled on the next sync
+      }
+    });
+  }
+
+  // Bring this device's timer in line with the one saved in the cloud.
+  async function pullTimer() {
+    if (mode !== 'cloud' || !user) return;
+    const { data: r, error } = await sb.from('active_timers').select('*').eq('user_id', user.id).maybeSingle();
+    if (error) throw error;
+    const cleared = load(KEY_TIMER_CLEARED, 0);
+    if (r) {
+      const rUpdated = Date.parse(r.updated_at);
+      if (!timer) {
+        if (rUpdated > cleared) adoptTimer(r); else pushTimer();
+      } else if (rUpdated > (timer.updatedAt || 0) && (r.timer_id !== timer.id || r.status !== timer.status)) {
+        adoptTimer(r);
+      } else if (!timer.synced) {
+        pushTimer();
+      }
+    } else if (timer) {
+      if (timer.synced) {
+        // It was stopped or finished on another device.
+        timer = null;
+        save(KEY_TIMER, null);
+        cancelAlarm();
+        stopLoop();
+        renderAll();
+        toast('The timer was stopped on another device.');
+      } else {
+        pushTimer();
+      }
+    }
+  }
+
+  function adoptTimer(r) {
+    timer = {
+      id: r.timer_id,
+      status: r.status,
+      taskId: r.task_id,
+      taskName: r.task_name,
+      durationMs: r.duration_ms,
+      updatedAt: Date.parse(r.updated_at),
+      synced: true,
+    };
+    if (r.status === 'running') timer.endAt = Date.parse(r.end_at);
+    else timer.remainingMs = r.remaining_ms;
+    save(KEY_TIMER, timer);
+    prefs.taskId = timer.taskId;
+    save(KEY_PREFS, prefs);
+    if (timer.status === 'running') {
+      if (remainingMs() <= 0) { completeSession(); return; }
+      if (audioCtx) scheduleAlarm(timer.endAt);
+      startLoop();
+    } else {
+      cancelAlarm();
+      stopLoop();
+    }
+    if (activeTab !== 'timer') setTab('timer'); else renderAll();
+  }
+
   function startTimerFor(task, minutes) {
     unlockAudio();
     const durationMs = minutes * 60000;
-    timer = { status: 'running', taskId: task.id, taskName: task.name, durationMs, endAt: Date.now() + durationMs };
-    save(KEY_TIMER, timer);
+    setTimer({ id: newId(), status: 'running', taskId: task.id, taskName: task.name, durationMs, endAt: Date.now() + durationMs });
     scheduleAlarm(timer.endAt);
     askNotifyPermission();
     renderTimer();
@@ -821,22 +952,22 @@
       return;
     }
     if (timer.status === 'running') {
-      timer = { ...timer, status: 'paused', remainingMs: timer.endAt - Date.now() };
-      delete timer.endAt;
+      const next = { ...timer, status: 'paused', remainingMs: timer.endAt - Date.now() };
+      delete next.endAt;
+      setTimer(next);
       cancelAlarm();
     } else {
-      timer = { ...timer, status: 'running', endAt: Date.now() + timer.remainingMs };
-      delete timer.remainingMs;
+      const next = { ...timer, status: 'running', endAt: Date.now() + timer.remainingMs };
+      delete next.remainingMs;
+      setTimer(next);
       scheduleAlarm(timer.endAt);
     }
-    save(KEY_TIMER, timer);
     renderTimer();
     if (timer.status === 'running') startLoop();
   }
 
   function clearTimer() {
-    timer = null;
-    save(KEY_TIMER, null);
+    setTimer(null);
     cancelAlarm();
     stopLoop();
   }
@@ -854,6 +985,8 @@
     const minutes = Math.floor(elapsedMs / 60000);
     const planned = Math.round(timer.durationMs / 60000);
     const task = taskById(timer.taskId) || taskByName(timer.taskName || '');
+    const timerId = timer.id || newId();
+    const timerTaskName = timer.taskName;
     clearTimer();
     if (minutes < 1) {
       renderAll();
@@ -861,8 +994,8 @@
       return;
     }
     const session = {
-      id: newId(),
-      task: task ? task.name : (timer && timer.taskName) || 'Focus',
+      id: timerId, // same id on every device, so the dot is never saved twice
+      task: task ? task.name : (timerTaskName || 'Focus'),
       taskId: task ? task.id : null,
       minutes: Math.min(minutes, planned),
       plannedMinutes: planned,
@@ -883,16 +1016,17 @@
   function completeSession() {
     const task = taskById(timer.taskId) || taskByName(timer.taskName || '') || null;
     const session = {
-      id: newId(),
+      id: timer.id || newId(), // same id on every device, so the dot is never saved twice
       task: task ? task.name : (timer.taskName || 'Focus'),
       taskId: task ? task.id : null,
       minutes: Math.round(timer.durationMs / 60000),
       completedAt: Math.min(Date.now(), timer.endAt), // real end time even if the app was closed
     };
     const finishedLate = Date.now() - timer.endAt > 90 * 1000;
-    timer = null;
-    save(KEY_TIMER, null);
+    const already = sessions.some((x) => x.id === session.id);
+    setTimer(null);
     stopLoop();
+    if (already) { cancelAlarm(); renderAll(); return; } // another device already finished it
 
     const before = task ? progressOf(task) : null;
     addSession(session);
@@ -1489,6 +1623,102 @@
     if (activeTab !== 'timer') renderTimer(); // keeps the tab title up to date
   }
 
+  // ---------- Export / delete ----------
+  function download(filename, text, type) {
+    const blob = new Blob([text], { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  const iso = (ts) => new Date(ts).toISOString();
+  const sortedSessions = () => [...sessions].sort((a, b) => a.completedAt - b.completedAt);
+
+  function exportJson() {
+    const data = {
+      app: 'Deepdots',
+      version: APP_VERSION,
+      exportedAt: new Date().toISOString(),
+      account: user ? { email: user.email } : 'guest (this device only)',
+      tasks: tasks.map((t) => ({
+        id: t.id, name: t.name,
+        targetHours: t.targetMinutes ? t.targetMinutes / 60 : null,
+        archived: !!t.archived, createdAt: iso(t.createdAt),
+        totalMinutes: minutesForTask(t, 'total'),
+      })),
+      sessions: sortedSessions().map((s) => ({
+        id: s.id, task: nameOfSession(s), minutes: s.minutes,
+        plannedMinutes: s.plannedMinutes || s.minutes,
+        stoppedEarly: !!(s.plannedMinutes && s.minutes < s.plannedMinutes),
+        completedAt: iso(s.completedAt),
+      })),
+    };
+    download(`deepdots-export-${dayKey(Date.now())}.json`, JSON.stringify(data, null, 2), 'application/json');
+    toast('Your data was downloaded');
+  }
+
+  function exportCsv() {
+    const cell = (v) => {
+      let x = String(v === null || v === undefined ? '' : v);
+      if (/^[=+\-@]/.test(x)) x = `'${x}`; // keep spreadsheets from running it as a formula
+      return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
+    };
+    const rows = [['date', 'time', 'task', 'minutes', 'planned_minutes', 'stopped_early']];
+    for (const s of sortedSessions()) {
+      const d = new Date(s.completedAt);
+      rows.push([
+        dayKey(s.completedAt),
+        `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+        nameOfSession(s), s.minutes, s.plannedMinutes || s.minutes,
+        s.plannedMinutes && s.minutes < s.plannedMinutes ? 'yes' : 'no',
+      ]);
+    }
+    download(`deepdots-sessions-${dayKey(Date.now())}.csv`, '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
+    toast(`${rows.length - 1} sessions downloaded`);
+  }
+
+  function forgetLocalTimer() {
+    timer = null;
+    save(KEY_TIMER, null);
+    cancelAlarm();
+    stopLoop();
+  }
+
+  function deleteGuestData() {
+    [KEY_GUEST, KEY_GUEST_TASKS, KEY_PREFS, KEY_RECENT_MSGS].forEach((k) => save(k, null));
+    forgetLocalTimer();
+    sessions = [];
+    tasks = [];
+    prefs = { taskId: null, minutes: 25 };
+    closeSheets();
+    setTab('tasks');
+    toast('All data on this device was erased.');
+  }
+
+  async function deleteAccount() {
+    el.deleteAccountBtn.disabled = true;
+    const { error } = await sb.rpc('delete_my_account');
+    el.deleteAccountBtn.disabled = false;
+    if (error) {
+      reportError('delete_my_account failed', error.message);
+      toast(navigator.onLine ? `Could not delete the account: ${error.message}` : 'You are offline. Connect to the internet and try again.');
+      return;
+    }
+    const uid = user.id;
+    [cacheKey(uid), taskCacheKey(uid), pendingKey(uid), KEY_PREFS, KEY_TIMER_CLEARED].forEach((k) => save(k, null));
+    forgetLocalTimer();
+    closeSheets();
+    try { await sb.auth.signOut({ scope: 'local' }); } catch { /* the account is already gone */ }
+    try { Object.keys(localStorage).filter((k) => /^sb-.*-auth-token/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
+    sessions = [];
+    tasks = [];
+    prefs = { taskId: null, minutes: 25 };
+    showAuth();
+    toast('Your account and all its data were deleted.');
+  }
+
   // ---------- Other sheets ----------
   let sheetSession = null;
   function openSheet(s) {
@@ -1507,6 +1737,21 @@
     el.sheet.classList.remove('hidden');
   }
   function openAccount() {
+    const guest = mode !== 'cloud' || !user;
+    el.acctPlan.classList.toggle('hidden', guest);
+    el.acctSignIn.classList.toggle('hidden', !guest || !CLOUD_READY);
+    el.signOutBtn.classList.toggle('hidden', guest);
+    disarm(el.deleteAccountLabel);
+    el.deleteAccountLabel.textContent = guest ? 'Delete all data on this device' : 'Delete my account';
+    el.deleteAccountLabel.dataset.label = el.deleteAccountLabel.textContent;
+    el.appVersion.textContent = `Deepdots v${APP_VERSION}`;
+    if (guest) {
+      el.acctAvatar.textContent = 'G';
+      el.acctName.textContent = 'Guest';
+      el.acctEmail.textContent = 'Your data is saved only on this device.';
+      el.accountSheet.classList.remove('hidden');
+      return;
+    }
     const meta = user.user_metadata || {};
     const name = meta.full_name || meta.name || 'Your account';
     el.acctAvatar.innerHTML = '';
@@ -1534,7 +1779,16 @@
   el.googleBtn.addEventListener('click', signInWithGoogle);
   el.guestBtn.addEventListener('click', enterGuest);
   el.bannerSignIn.addEventListener('click', signInWithGoogle);
-  el.accountBtn.addEventListener('click', () => (mode === 'cloud' ? openAccount() : signInWithGoogle()));
+  el.accountBtn.addEventListener('click', openAccount);
+  el.acctSignIn.addEventListener('click', () => { closeSheets(); signInWithGoogle(); });
+  el.exportJson.addEventListener('click', exportJson);
+  el.exportCsv.addEventListener('click', exportCsv);
+  el.deleteAccountBtn.addEventListener('click', () => {
+    const guest = mode !== 'cloud' || !user;
+    armConfirm(el.deleteAccountLabel,
+      guest ? 'Tap again: erase everything on this device' : 'Tap again: delete account and ALL data forever',
+      guest ? deleteGuestData : deleteAccount);
+  });
   el.signOutBtn.addEventListener('click', signOut);
   el.acctClose.addEventListener('click', closeSheets);
   el.sheetClose.addEventListener('click', closeSheets);
@@ -1605,7 +1859,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     onTick();
-    if (mode === 'cloud' && Date.now() - lastSync > 30000) sync();
+    if (mode === 'cloud' && Date.now() - lastSync > (timer ? 5000 : 30000)) sync();
     else if (mode) renderAll();
   });
   window.addEventListener('online', () => { if (mode === 'cloud') sync(); });

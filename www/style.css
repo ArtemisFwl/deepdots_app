@@ -628,3 +628,19 @@ body { transition: background 0.2s, color 0.2s; }
 .tinted .progress-bar, #timerBody .progress-bar { background: hsl(var(--hue, 210) 30% 50% / 0.18); }
 .tinted .task-card-go { color: hsl(var(--hue, 210) 65% 42%); }
 [data-theme="dark"] .tinted .task-card-go { color: hsl(var(--hue, 210) 80% 72%); }
+
+/* ---------- v5: account menu ---------- */
+.menu-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 16px; text-align: left; }
+.menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: var(--card-2); color: var(--text); border: none; border-radius: 12px;
+  padding: 12px 14px; font: inherit; font-size: 0.95rem; cursor: pointer; text-decoration: none;
+}
+.menu-item:hover { filter: brightness(1.05); }
+.menu-item em { font-style: normal; }
+.danger-item { color: var(--danger); }
+.danger-item.armed { background: var(--danger-bg); font-weight: 700; }
+#acctSignIn { margin-bottom: 12px; }
+.version { margin-top: 10px !important; font-size: 0.75rem; }
+.danger-item em.armed { font-weight: 700; }
+.danger-item:has(em.armed) { background: var(--danger-bg); }

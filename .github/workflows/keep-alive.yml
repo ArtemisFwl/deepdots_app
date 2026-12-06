@@ -1,0 +1,26 @@
+# Pings the Supabase database every 2 days so the free project is never paused
+# for inactivity. Costs nothing (GitHub Actions is free for public repos).
+# Note: GitHub pauses scheduled workflows in repos with no commits for 60 days;
+# if that happens, open the Actions tab and re-enable it.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "17 3 */2 * *"   # 03:17 UTC every 2 days
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping database
+        env:
+          # Public values (same as www/config.js); the keep_alive function is all they can reach here.
+          SUPABASE_URL: https://aknnosfzkuwfcpdvkoma.supabase.co
+          SUPABASE_KEY: sb_publishable_KnrenucFrB0PR20r5jSl0g_nfhO7D7u
+        run: |
+          curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/keep_alive" \
+            -H "apikey: $SUPABASE_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}'
+          echo " <- last ping time"

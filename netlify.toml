@@ -1,2 +1,6 @@
 [build]
   publish = "www"
+  # Only deploy when the website itself changed. Each production deploy costs
+  # Netlify credits, so README / database / test changes are skipped.
+  # (exit code 0 = skip this deploy, 1 = deploy)
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- www/ netlify.toml"

@@ -261,17 +261,28 @@
     </div>
   </div>
 
-  <!-- Account sheet -->
+  <!-- Account sheet (signed in or guest) -->
   <div class="sheet-backdrop hidden" id="accountSheet">
-    <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="acctName">
       <div class="avatar big" id="acctAvatar"></div>
       <h3 id="acctName"></h3>
       <p id="acctEmail"></p>
       <p class="plan-pill" id="acctPlan">Free plan</p>
+
+      <button class="btn google hidden" id="acctSignIn">Sign in with Google to sync</button>
+
+      <div class="menu-list">
+        <button class="menu-item" id="exportJson"><span>⬇️</span> Export my data (JSON)</button>
+        <button class="menu-item" id="exportCsv"><span>📄</span> Export sessions (CSV, opens in Excel)</button>
+        <a class="menu-item" id="feedbackLink" href="mailto:artemisfowl795@gmail.com?subject=Deepdots%20feedback"><span>💬</span> Send feedback</a>
+        <button class="menu-item danger-item" id="deleteAccountBtn"><span>🗑️</span> <em id="deleteAccountLabel">Delete my account</em></button>
+      </div>
+
       <div class="controls">
-        <button class="btn danger" id="signOutBtn">Sign out</button>
+        <button class="btn ghost" id="signOutBtn">Sign out</button>
         <button class="btn ghost" id="acctClose">Close</button>
       </div>
+      <p class="fine version" id="appVersion"></p>
     </div>
   </div>
 

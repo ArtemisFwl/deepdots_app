@@ -13,7 +13,16 @@ A simple study and work timer, built as a SaaS. Set a duration (for example 20 m
 - **Edit / archive / delete tasks.** Delete removes the task and its dots, after tapping twice to confirm.
 - **Stats tab:** totals, daily average, streak, best day, a daily chart, a by-task breakdown, and all earlier dots.
 - **Cloud sync** with an offline queue; **Row Level Security** keeps each user's data private.
+- **Running timer syncs across devices:** start on the laptop, then pause or stop it on the phone. A session finished on two devices is saved once.
+- **Account menu:** export everything as JSON or CSV, send feedback, delete your account (or erase guest data), and see the app version.
+- **Error reports:** JavaScript and sync errors go to the `client_errors` table, which only you can read in the dashboard.
 - **Installable PWA**, ready for Android with Capacitor.
+
+## Operations
+- **Tests:** `pip install playwright && python -m playwright install --with-deps chromium && python tests/e2e.py`. GitHub Actions runs them on every push (`.github/workflows/test.yml`).
+- **Keep-alive:** `.github/workflows/keep-alive.yml` calls the `keep_alive()` function every 2 days, so the free Supabase project isn't paused. You can run it by hand from the GitHub **Actions** tab.
+- **Fewer Netlify deploys:** `netlify.toml` skips deploys when nothing in `www/` changed, which saves credits.
+- **See errors:** Supabase → Table Editor → `client_errors`.
 
 ## Project structure
 ```
@@ -34,7 +43,7 @@ time_tracker/
 
 ### 1. Create the Supabase project
 1. Sign up at https://supabase.com and click **New project**. Pick the region closest to your users (Mumbai for India).
-2. Open **SQL Editor → New query**, paste the contents of `supabase/schema.sql`, and click **Run**. (Upgrading an existing database? Run the `supabase/migration_00*.sql` files you haven't run yet, in order.)
+2. Open **SQL Editor → New query**, paste the contents of `supabase/schema.sql`, and click **Run**. (Upgrading an existing database? Run the `supabase/migration_00*.sql` files you haven't run yet, in order; this project has had 002 to 004 applied.)
 3. Go to **Project Settings → API** and copy the **Project URL** and the **anon public** key into `www/config.js`.
    (The anon key is meant to be public; the security rules protect the data. Never put the `service_role` key in the app.)
 
