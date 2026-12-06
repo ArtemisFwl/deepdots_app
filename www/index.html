@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1420">
+  <title>Focus Bubbles</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <h1>Focus Bubbles</h1>
+      <p class="sub" id="todayLabel"></p>
+    </header>
+
+    <!-- Timer -->
+    <section class="card timer-card">
+      <label class="field-label" for="taskInput">What are you working on?</label>
+      <input id="taskInput" type="text" maxlength="40" placeholder="e.g. Study, Physics, Coding" autocomplete="off">
+      <div class="chips" id="taskChips"></div>
+
+      <div class="field-label">Duration</div>
+      <div class="chips" id="durationChips">
+        <button class="chip" data-min="10">10m</button>
+        <button class="chip" data-min="15">15m</button>
+        <button class="chip" data-min="20">20m</button>
+        <button class="chip" data-min="25">25m</button>
+        <button class="chip" data-min="45">45m</button>
+        <button class="chip" data-min="60">60m</button>
+        <label class="custom">
+          <input id="customMin" type="number" min="1" max="240" inputmode="numeric" placeholder="Custom">
+          <span>min</span>
+        </label>
+      </div>
+
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 220 220" aria-hidden="true">
+          <circle class="ring-bg" cx="110" cy="110" r="96"></circle>
+          <circle class="ring-fg" id="ringFg" cx="110" cy="110" r="96"></circle>
+        </svg>
+        <div class="ring-center">
+          <div class="time" id="timeText">20:00</div>
+          <div class="ring-task" id="ringTask">Ready</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="startBtn" class="btn primary">Start</button>
+        <button id="resetBtn" class="btn ghost">Reset</button>
+      </div>
+    </section>
+
+    <!-- Today's bubbles -->
+    <section class="card">
+      <div class="section-head">
+        <h2>Today</h2>
+        <div class="total" id="todayTotal">0 min</div>
+      </div>
+      <div class="bubbles" id="todayBubbles"></div>
+      <p class="empty" id="todayEmpty">Finish a session and your first bubble appears here.</p>
+      <div class="breakdown" id="todayBreakdown"></div>
+    </section>
+
+    <!-- History -->
+    <section class="card">
+      <div class="section-head">
+        <h2>Earlier</h2>
+        <div class="total" id="weekTotal"></div>
+      </div>
+      <div id="history"></div>
+      <p class="empty" id="historyEmpty">Past days will show up here.</p>
+    </section>
+  </main>
+
+  <!-- Bubble details sheet -->
+  <div class="sheet-backdrop hidden" id="sheet">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-dot" id="sheetDot"></div>
+      <h3 id="sheetTitle"></h3>
+      <p id="sheetMeta"></p>
+      <div class="controls">
+        <button class="btn danger" id="sheetDelete">Delete</button>
+        <button class="btn ghost" id="sheetClose">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
