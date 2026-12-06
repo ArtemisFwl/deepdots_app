@@ -42,6 +42,13 @@ create policy "sessions: read own"   on public.sessions for select using (auth.u
 create policy "sessions: insert own" on public.sessions for insert with check (auth.uid() = user_id);
 create policy "sessions: delete own" on public.sessions for delete using (auth.uid() = user_id);
 
+-- API access: only signed-in users can reach these tables (RLS above still limits them to their own rows).
+-- Explicit because new tables are not exposed to the API automatically.
+revoke all on public.profiles from anon, authenticated;
+revoke all on public.sessions from anon, authenticated;
+grant select on public.profiles to authenticated;
+grant select, insert, delete on public.sessions to authenticated;
+
 -- 4) Create a profile automatically when someone signs up (Google login fills name + photo)
 create or replace function public.handle_new_user()
 returns trigger
