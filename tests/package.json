@@ -1,0 +1,7 @@
+{
+  "name": "deepdots-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "db": "node db_test.mjs" },
+  "devDependencies": { "@electric-sql/pglite": "^0.6.1" }
+}
