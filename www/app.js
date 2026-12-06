@@ -213,10 +213,38 @@
   }
   const sessionsOf = (task) => sessions.filter((s) => taskOfSession(s) === task);
 
+  // Well-separated colours; a new task takes the one furthest from colours in use.
+  const PALETTE = [210, 340, 145, 30, 270, 185, 0, 50, 300, 110, 235, 15, 160, 320, 80, 250];
+  const hueDistance = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+  function pickHue(excludeId = null) {
+    const used = tasks.filter((t) => !t.archived && t.id !== excludeId).map((t) => t.hue);
+    if (!used.length) return PALETTE[0];
+    let best = PALETTE[0], bestGap = -1;
+    for (const h of PALETTE) {
+      const gap = Math.min(...used.map((u) => hueDistance(h, u)));
+      if (gap > bestGap) { best = h; bestGap = gap; }
+    }
+    return best;
+  }
+  // Give tasks that look too alike (e.g. two greens) a new colour.
+  function fixClashingHues() {
+    let changed = false;
+    const list = activeTasks();
+    for (let i = 1; i < list.length; i++) {
+      const t = list[i];
+      const clash = list.slice(0, i).some((o) => hueDistance(o.hue, t.hue) < 28);
+      if (clash) {
+        const hue = pickHue(t.id);
+        if (hue !== t.hue) { putTask({ ...t, hue }); changed = true; }
+      }
+    }
+    return changed;
+  }
+
   function makeTask(name, targetMinutes = null) {
     const now = Date.now();
     return {
-      id: newId(), name: name.trim().slice(0, 40), hue: hueFromName(name),
+      id: newId(), name: name.trim().slice(0, 40), hue: pickHue(),
       targetMinutes, archived: false, createdAt: now, updatedAt: now,
     };
   }
@@ -361,7 +389,12 @@
   }
 
   function afterDataLoaded() {
-    if (ensureTasksFromSessions()) persist();
+    const created = ensureTasksFromSessions();
+    const recoloured = fixClashingHues();
+    if (created || recoloured) {
+      persist();
+      if (mode === 'cloud' && (recoloured || created)) setTimeout(flush, 0);
+    }
     const sel = taskById(prefs.taskId);
     if (!sel || sel.archived) {
       prefs.taskId = timer ? timer.taskId : null;
@@ -1016,7 +1049,8 @@
 
   function taskCardEl(task) {
     const card = document.createElement('div');
-    card.className = 'task-card';
+    card.className = 'task-card tinted';
+    card.style.setProperty('--hue', task.hue);
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
     card.setAttribute('aria-label', `Open ${task.name}`);
@@ -1149,6 +1183,7 @@
     if (!task) return;
 
     el.tvDot.style.background = hsl(task.hue);
+    el.timerBody.style.setProperty('--hue', task.hue);
     el.tvName.textContent = task.name;
 
     el.taskCard.innerHTML = '';

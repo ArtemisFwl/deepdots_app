@@ -603,3 +603,28 @@ body { transition: background 0.2s, color 0.2s; }
   background: var(--card-2); border-radius: 14px; padding: 12px 14px; margin: 0 0 14px !important;
   line-height: 1.4;
 }
+
+/* ---------- v4: colour-tinted task cards ---------- */
+.tinted, #timerBody .timer-card, #timerBody .card {
+  --tint-a: hsl(var(--hue, 210) 75% 62% / 0.16);
+  --tint-b: hsl(var(--hue, 210) 75% 62% / 0.03);
+  background: linear-gradient(135deg, var(--tint-a), var(--tint-b) 70%), var(--card);
+  border: 1px solid hsl(var(--hue, 210) 70% 62% / 0.22);
+}
+[data-theme="light"] .tinted, [data-theme="light"] #timerBody .timer-card, [data-theme="light"] #timerBody .card {
+  --tint-a: hsl(var(--hue, 210) 85% 70% / 0.28);
+  --tint-b: hsl(var(--hue, 210) 85% 80% / 0.10);
+  border-color: hsl(var(--hue, 210) 70% 60% / 0.28);
+}
+.tinted:hover { border-color: hsl(var(--hue, 210) 70% 62% / 0.5); }
+.tinted .mini-stat, #timerBody .mini-stat, #timerBody .task-progress, #timerBody .chip:not(.active), #timerBody .custom input {
+  background: rgba(255, 255, 255, 0.06);
+}
+[data-theme="light"] .tinted .mini-stat, [data-theme="light"] #timerBody .mini-stat,
+[data-theme="light"] #timerBody .task-progress, [data-theme="light"] #timerBody .chip:not(.active),
+[data-theme="light"] #timerBody .custom input {
+  background: rgba(255, 255, 255, 0.72);
+}
+.tinted .progress-bar, #timerBody .progress-bar { background: hsl(var(--hue, 210) 30% 50% / 0.18); }
+.tinted .task-card-go { color: hsl(var(--hue, 210) 65% 42%); }
+[data-theme="dark"] .tinted .task-card-go { color: hsl(var(--hue, 210) 80% 72%); }
