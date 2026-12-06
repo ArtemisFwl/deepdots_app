@@ -6,6 +6,9 @@ name: Play Store build
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write   # to publish the bundle on the play-builds branch
+
 jobs:
   bundle:
     runs-on: ubuntu-latest
@@ -68,3 +71,16 @@ jobs:
           name: deepdots-play-${{ env.VERSION_CODE }}
           path: deepdots-${{ env.VERSION_CODE }}.aab
           retention-days: 90
+
+      # Also keep the newest bundle on the "play-builds" branch, so it has a plain download link:
+      #   https://raw.githubusercontent.com/ArtemisFwl/deepdots_app/play-builds/deepdots.aab
+      # (The bundle is signed but holds no secrets; the signing key never leaves GitHub Secrets.)
+      - name: Publish bundle to the play-builds branch
+        run: |
+          mkdir -p "$RUNNER_TEMP/pb" && cd "$RUNNER_TEMP/pb"
+          git init -q -b play-builds
+          cp "$GITHUB_WORKSPACE/deepdots-$VERSION_CODE.aab" deepdots.aab
+          echo "Deepdots Play bundle, version code $VERSION_CODE, built from ${GITHUB_SHA::7}" > README.md
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Play bundle $VERSION_CODE"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" play-builds
