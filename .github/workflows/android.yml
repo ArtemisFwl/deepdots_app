@@ -14,6 +14,9 @@ on:
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write   # needed to publish the download link (GitHub Release)
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -54,3 +57,23 @@ jobs:
           name: deepdots-android-debug-${{ github.run_number }}
           path: deepdots-${{ github.run_number }}-debug.apk
           retention-days: 30
+
+      # Publish the APK as a GitHub Release, so it can be installed from one fixed link:
+      #   https://github.com/ArtemisFwl/deepdots_app/releases/latest/download/deepdots.apk
+      - name: Publish download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+        run: |
+          cp "deepdots-$RUN-debug.apk" deepdots.apk
+          gh release create "android-build-$RUN" deepdots.apk \
+            --target "${{ github.sha }}" \
+            --latest \
+            --title "Deepdots Android test build $RUN" \
+            --notes "Test build of the Deepdots Android app (version code $RUN), built from commit ${GITHUB_SHA::7}.
+
+          **Install:** on your Android phone, open https://github.com/ArtemisFwl/deepdots_app/releases/latest/download/deepdots.apk, tap the downloaded file, allow installing from this source, then Install. This is a debug build for testing, not the Play Store version."
+          # Keep only the 5 newest test builds
+          gh release list --limit 100 --json tagName --jq '.[].tagName' \
+            | grep '^android-build-' | sort -t- -k3 -n -r | tail -n +6 \
+            | xargs -r -I{} gh release delete {} --yes --cleanup-tag

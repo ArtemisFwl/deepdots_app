@@ -22,18 +22,22 @@ What the Android app adds on top of the website:
 
 ## A. Install the app on your phone (no tools needed)
 
-GitHub builds a fresh test app (APK) automatically every time the code changes.
+GitHub builds a fresh test app (APK) automatically every time the code changes, and publishes it at one fixed link.
 
-1. Open **https://github.com/ArtemisFwl/deepdots_app/actions** and click the latest **"Android app"** run with a green ✅.
-2. Scroll down to **Artifacts** and download **deepdots-android-debug-…** (you must be signed in to GitHub). It is a `.zip` file.
-3. Unzip it to get `deepdots-…-debug.apk`, then send the APK to your phone (Google Drive, USB cable or WhatsApp to yourself).
-4. On the phone, open the APK. Android will ask to **allow installing unknown apps** from that app (Files or Drive). Allow it, then tap **Install**.
+1. On your **Android phone**, open this link in Chrome:
+   **https://github.com/ArtemisFwl/deepdots_app/releases/latest/download/deepdots.apk**
+   (no GitHub sign-in needed). `deepdots.apk` downloads.
+2. Tap the download (or open **Files → Downloads → deepdots.apk**).
+3. Android says it can't install unknown apps from this source: tap **Settings** → turn on **Allow from this source** → go back → **Install**.
+4. If **Play Protect** warns you, tap **More details → Install anyway**. That's normal for test apps that don't come from the Play Store.
 5. Open **Deepdots**, then sign in with Google.
 6. The first time you start a timer, allow **notifications**. If it asks about **Alarms & reminders**, allow that too, so the alarm rings exactly on time.
 
+All test builds (the newest 5) are listed at https://github.com/ArtemisFwl/deepdots_app/releases. Each build is also attached to its run under **Actions → Android app → Artifacts**.
+
 > This is a *debug* (test) build, which is perfect for trying the app. The Play Store needs a *signed release* build; see section D.
 
-**Updating:** install the newer APK over the old one; your data stays. If Android says "App not installed" because of a conflicting package, uninstall the old Deepdots first. Your data is safe in the cloud.
+**Updating:** open the same link again and install over the old app; your data stays. If Android says "App not installed" because of a conflicting package, uninstall the old Deepdots first. Your data is safe in the cloud.
 
 ---
 
