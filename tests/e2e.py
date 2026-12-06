@@ -149,6 +149,50 @@ async def main():
         d = await db(pg)
         check(any('test boom' in e['message'] for e in d.get('client_errors', [])), 'JS errors are reported')
 
+        # ---------- Friends ----------
+        today = time.strftime('%Y-%m-%d')
+        now_iso = lambda mins_ago: time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - mins_ago * 60))
+        end_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 12 * 60))
+        d = await db(pg)
+        d['mock_shares'] = [
+            {'id': 'in1', 'role': 'viewer', 'status': 'pending', 'requestedBy': 'owner', 'mine': False, 'email': 'asha@gmail.com', 'name': 'Asha', 'avatar': None},
+            {'id': 'in2', 'role': 'owner', 'status': 'pending', 'requestedBy': 'viewer', 'mine': False, 'email': 'chetan@gmail.com', 'name': 'Chetan', 'avatar': None},
+            {'id': 'acc1', 'role': 'viewer', 'status': 'accepted', 'requestedBy': 'owner', 'mine': False, 'email': 'bilal@gmail.com', 'name': 'Bilal', 'avatar': None},
+        ]
+        d['mock_friends'] = [{
+            'shareId': 'acc1', 'email': 'bilal@gmail.com', 'name': 'Bilal', 'avatar': None, 'timezone': 'Asia/Kolkata', 'todayDate': today,
+            'today': [{'task': 'Physics', 'hue': 210, 'minutes': 25, 'planned': 25, 'at': now_iso(90)},
+                      {'task': 'Guitar', 'hue': 340, 'minutes': 10, 'planned': 20, 'at': now_iso(30)}],
+            'days': [{'date': today, 'minutes': 35}],
+            'timer': {'status': 'running', 'task': 'Physics', 'hue': 210, 'endAt': end_iso, 'remainingMs': None, 'durationMs': 1500000},
+        }]
+        await set_db(pg, d)
+        await pg.reload(); await asyncio.sleep(1.0)
+        check(await pg.text_content('#friendsBadge') == '2', 'Friends tab shows 2 pending requests')
+        await pg.click('.tabbar button[data-tab=friends]'); await asyncio.sleep(0.6)
+        reqs = await pg.locator('#requestsList .request').all_text_contents()
+        check(any('Asha' in r and 'share their progress' in r for r in reqs) and any('Chetan' in r and 'see your progress' in r for r in reqs), 'incoming invite and request are listed')
+        card = await pg.text_content('#friendsList .friend-card')
+        check('Bilal' in card and 'Focusing on Physics' in card and 'min left' in card, "friend card shows live 'focusing' status")
+        check('35 min' in card and 'Physics' in card and 'Guitar' in card, "friend card shows today's total and time per task")
+        check(await pg.locator('#friendsList .friend-card .week-bars .wb').count() == 7, 'friend card shows last 7 days')
+        await pg.screenshot(path='/tmp/friends.png', full_page=True)
+        await pg.locator('#requestsList .request', has_text='Asha').get_by_text('Accept').click(); await asyncio.sleep(0.4)
+        d = await db(pg)
+        check(next(x for x in d['mock_shares'] if x['id'] == 'in1')['status'] == 'accepted', 'accepting an invite calls respond_share')
+        await pg.locator('#friendsList .friend-card', has_text='Bilal').get_by_text('Share mine back').click(); await asyncio.sleep(0.4)
+        check('You share with each other' in await pg.text_content('#friendsList .friend-card'), 'share back is one tap')
+        await pg.fill('#friendEmail', 'Dev@Gmail.com'); await pg.click('#friendForm [data-action=ask]'); await asyncio.sleep(0.4)
+        d = await db(pg)
+        check(any(c['name'] == 'ask_to_see' and c['args']['friend_email'] == 'dev@gmail.com' for c in d['rpc_calls']), 'ask to see sends a request (email lower-cased)')
+        check('waiting for them to approve' in await pg.text_content('#requestsList'), 'sent request is shown as waiting')
+        await pg.fill('#friendEmail', 'not-an-email'); await pg.click('#friendForm [data-action=share]')
+        check(await pg.is_visible('#friendError'), 'invalid email shows an error')
+        await pg.locator('#viewersList .request', has_text='Bilal').get_by_text('Remove').click()
+        await pg.locator('#viewersList .request', has_text='Bilal').get_by_text('Sure?').click(); await asyncio.sleep(0.4)
+        check('Bilal' not in (await pg.text_content('#viewersList')), 'removing a viewer works (two taps)')
+        await pg.click('.tabbar button[data-tab=tasks]'); await asyncio.sleep(0.2)
+
         # ---------- Delete task ----------
         await pg.locator('.task-card', has_text='Guitar').locator('.icon-btn').click()
         await pg.click('#taskDelete'); await pg.click('#taskDelete'); await asyncio.sleep(0.3)
@@ -168,6 +212,9 @@ async def main():
         check(await gp.is_visible('#acctSignIn'), 'guest account sheet offers sign-in')
         await gp.click('#deleteAccountBtn'); await gp.click('#deleteAccountBtn'); await asyncio.sleep(0.3)
         check(await gp.evaluate("localStorage.getItem('ft.tasks.v1')") is None, 'guest can erase local data')
+        await gp.click('#acctClose') if await gp.is_visible('#acctClose') else None
+        await gp.click('.tabbar button[data-tab=friends]'); await asyncio.sleep(0.2)
+        check(await gp.is_visible('#friendsSignIn'), 'guests are asked to sign in to use Friends')
 
         for page, label in [(lp, 'landing'), (pg, 'laptop'), (phone, 'phone'), (gp, 'guest')]:
             errs = [e for e in page.errors if 'test boom' not in e]

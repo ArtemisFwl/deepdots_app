@@ -32,7 +32,7 @@
       })
     : null;
 
-  const APP_VERSION = '1.5.0';
+  const APP_VERSION = '1.6.0';
 
   // ---------- Error reporting ----------
   // Short reports go to the client_errors table (insert-only; readable only in the
@@ -123,6 +123,8 @@
     'sheet', 'sheetDot', 'sheetTitle', 'sheetMeta', 'sheetDelete', 'sheetClose',
     'accountSheet', 'acctAvatar', 'acctName', 'acctEmail', 'acctPlan', 'signOutBtn', 'acctClose',
     'acctSignIn', 'exportJson', 'exportCsv', 'deleteAccountBtn', 'deleteAccountLabel', 'appVersion',
+    'friendsTab', 'friendsGuest', 'friendsSignIn', 'friendsBody', 'friendForm', 'friendEmail', 'friendError', 'copyInvite',
+    'requestsCard', 'requestsList', 'friendsRefresh', 'friendsList', 'friendsEmpty', 'viewersList', 'viewersEmpty', 'friendsBadge',
     'toast',
   ].forEach((id) => { el[id] = $(id); });
 
@@ -380,7 +382,9 @@
     el.tasksTab.classList.toggle('hidden', tab !== 'tasks');
     el.timerTab.classList.toggle('hidden', tab !== 'timer');
     el.statsTab.classList.toggle('hidden', tab !== 'stats');
+    el.friendsTab.classList.toggle('hidden', tab !== 'friends');
     el.chartTip.classList.add('hidden');
+    if (tab === 'friends') { startFriendsRefresh(); loadFriends(); } else stopFriendsRefresh();
     renderAll();
     window.scrollTo(0, 0);
   }
@@ -497,6 +501,7 @@
 
     await sync();
     loadPlan();
+    initSharing();
   }
 
   async function signInWithGoogle() {
@@ -514,6 +519,7 @@
 
   async function signOut() {
     closeSheets();
+    shares = []; friends = []; renderFriendsBadge();
     if (user) { save(cacheKey(user.id), null); save(taskCacheKey(user.id), null); }
     try { await sb.auth.signOut(); } catch { /* offline: local session is still cleared */ }
     sessions = [];
@@ -1102,7 +1108,7 @@
     const size = small
       ? Math.max(26, Math.min(56, 22 + planned * 0.6))
       : Math.max(40, Math.min(96, 30 + planned * 1.1));
-    const hue = hueOfSession(s);
+    const hue = s._hue !== undefined ? s._hue : hueOfSession(s);
     const frac = Math.min(1, s.minutes / planned);
     b.className = 'bubble' + (small ? ' small' : '') + (pop ? ' pop' : '') + (frac < 1 ? ' partial' : '');
     b.style.width = b.style.height = `${size}px`;
@@ -1115,7 +1121,7 @@
       ? `${nameOfSession(s)} · ${s.minutes} of ${planned} min (stopped early) · ${fmtTime(s.completedAt)}`
       : `${nameOfSession(s)} · ${s.minutes} min · ${fmtTime(s.completedAt)}`;
     b.setAttribute('aria-label', b.title);
-    b.addEventListener('click', () => openSheet(s));
+    if (s.id) b.addEventListener('click', () => openSheet(s));
     return b;
   }
 
@@ -1620,6 +1626,7 @@
     if (activeTab === 'tasks') renderTasksTab(newSessionId);
     if (activeTab === 'timer') renderTimerTab(newSessionId);
     if (activeTab === 'stats') renderStats();
+    if (activeTab === 'friends') renderFriends();
     if (activeTab !== 'timer') renderTimer(); // keeps the tab title up to date
   }
 
@@ -1718,6 +1725,335 @@
     showAuth();
     toast('Your account and all its data were deleted.');
   }
+
+
+  // ---------- Friends & sharing ----------
+  // All of this goes through database functions (supabase/migration_005_friends.sql):
+  // friends only ever get a summary, and only after the owner said yes.
+  let shares = [];   // my_shares(): every share I'm part of
+  let friends = [];  // friends_progress(): people who share with me
+  let friendsLoadedAt = 0;
+  let friendsTimerId = null;
+  let friendsLoading = null;
+
+  async function initSharing() {
+    if (mode !== 'cloud' || !sb.rpc) return;
+    try {
+      await sb.rpc('claim_shares');
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) sb.rpc('set_my_timezone', { tz }).then(() => {}, () => {});
+    } catch { /* offline */ }
+    loadFriends({ quiet: true });
+  }
+
+  async function loadFriends({ quiet = false } = {}) {
+    if (mode !== 'cloud' || !sb.rpc) { renderFriends(); return; }
+    if (friendsLoading) return friendsLoading;
+    friendsLoading = (async () => {
+      try {
+        const [a, b] = await Promise.all([sb.rpc('my_shares'), sb.rpc('friends_progress')]);
+        if (a.error) throw a.error;
+        if (b.error) throw b.error;
+        shares = a.data || [];
+        friends = b.data || [];
+        friendsLoadedAt = Date.now();
+      } catch (e) {
+        reportSyncError('Friends load failed', e);
+        if (!quiet && activeTab === 'friends') toast(navigator.onLine ? "Couldn't load friends. Try again." : 'You are offline.');
+      } finally {
+        friendsLoading = null;
+        renderFriendsBadge();
+        if (activeTab === 'friends') renderFriends();
+      }
+    })();
+    return friendsLoading;
+  }
+
+  function startFriendsRefresh() {
+    if (friendsTimerId) return;
+    let tick = 0;
+    friendsTimerId = setInterval(() => {
+      if (document.hidden) return;
+      tick++;
+      if (tick % 2 === 0) loadFriends({ quiet: true }); // every 60 s
+      else renderFriends();                          // keep "min left" fresh
+    }, 30000);
+  }
+  function stopFriendsRefresh() { clearInterval(friendsTimerId); friendsTimerId = null; }
+
+  const incoming = () => shares.filter((x) => x.status === 'pending' && !x.mine);
+  function renderFriendsBadge() {
+    const n = mode === 'cloud' ? incoming().length : 0;
+    el.friendsBadge.textContent = n;
+    el.friendsBadge.classList.toggle('hidden', n === 0);
+  }
+
+  function avatarEl(name, url, cls = 'small') {
+    const a = document.createElement('div');
+    a.className = `avatar ${cls}`;
+    if (url) {
+      const img = document.createElement('img');
+      img.src = url; img.alt = ''; img.referrerPolicy = 'no-referrer';
+      a.appendChild(img);
+    } else {
+      a.textContent = (name || '?').trim().charAt(0).toUpperCase();
+    }
+    return a;
+  }
+  function miniBtn(label, cls, onClick) {
+    const b = document.createElement('button');
+    b.className = `btn mini ${cls}`;
+    b.textContent = label;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  function requestRow(x, text, actions) {
+    const row = document.createElement('div');
+    row.className = 'request';
+    row.appendChild(avatarEl(x.name || x.email, x.avatar));
+    const who = document.createElement('div');
+    who.className = 'who';
+    const strong = document.createElement('strong');
+    strong.textContent = x.name || x.email;
+    who.append(strong, document.createTextNode(` ${text}`));
+    if (x.name) { const sm = document.createElement('small'); sm.textContent = x.email; who.appendChild(sm); }
+    const act = document.createElement('div');
+    act.className = 'actions';
+    actions.forEach((a) => act.appendChild(a));
+    row.append(who, act);
+    return row;
+  }
+
+  async function callShare(fn, args, okMsg) {
+    try {
+      const { data, error } = await sb.rpc(fn, args);
+      if (error) throw error;
+      if (okMsg) toast(typeof okMsg === 'function' ? okMsg(data) : okMsg);
+      await loadFriends({ quiet: true });
+      return data;
+    } catch (e) {
+      reportSyncError(`${fn} failed`, e);
+      toast(e && e.message && !/fetch/i.test(e.message) ? e.message : 'Something went wrong. Check your connection.');
+      return null;
+    }
+  }
+
+  // "a2 b" -> list of the last 7 dates (YYYY-MM-DD) ending at todayDate
+  function lastDays(todayDate, n) {
+    const out = [];
+    const base = Date.parse(`${todayDate}T00:00:00Z`);
+    for (let i = n - 1; i >= 0; i--) out.push(new Date(base - i * 86400000).toISOString().slice(0, 10));
+    return out;
+  }
+  function friendStreak(f) {
+    const byDay = new Map(f.days.map((d) => [d.date, d.minutes]));
+    let i = byDay.get(f.todayDate) ? 0 : 1;
+    let n = 0;
+    const base = Date.parse(`${f.todayDate}T00:00:00Z`);
+    for (;; i++) {
+      const k = new Date(base - i * 86400000).toISOString().slice(0, 10);
+      if (!byDay.get(k)) break;
+      n++;
+    }
+    return n;
+  }
+
+  function liveStatus(f) {
+    const span = document.createElement('span');
+    span.className = 'live';
+    const t = f.timer;
+    if (t && t.status === 'running' && Date.parse(t.endAt) > Date.now()) {
+      const left = Math.max(1, Math.ceil((Date.parse(t.endAt) - Date.now()) / 60000));
+      span.classList.add('on');
+      span.textContent = `Focusing on ${t.task} · ${left} min left`;
+    } else if (t && t.status === 'paused') {
+      span.textContent = `❚❚ Paused · ${t.task}`;
+    } else if (f.today.length) {
+      const last = f.today[f.today.length - 1];
+      const mins = Math.round((Date.now() - Date.parse(last.at)) / 60000);
+      span.textContent = mins < 60 ? `Last session ${mins} min ago` : `Last session at ${fmtTime(Date.parse(last.at))}`;
+    } else {
+      span.textContent = 'No sessions yet today';
+    }
+    return span;
+  }
+
+  function friendCard(f) {
+    const card = document.createElement('div');
+    card.className = 'friend-card';
+
+    const head = document.createElement('div');
+    head.className = 'friend-head';
+    const info = document.createElement('div');
+    const nm = document.createElement('div'); nm.className = 'friend-name'; nm.textContent = f.name;
+    const sub = document.createElement('div'); sub.className = 'friend-sub'; sub.textContent = f.email;
+    info.append(nm, sub);
+    head.append(avatarEl(f.name, f.avatar, 'mid'), info);
+    card.append(head, liveStatus(f));
+
+    const todayMin = f.today.reduce((a, x) => a + x.minutes, 0);
+    const week = lastDays(f.todayDate, 7);
+    const byDay = new Map(f.days.map((d) => [d.date, d.minutes]));
+    const weekMin = week.reduce((a, d) => a + (byDay.get(d) || 0), 0);
+    const streak = friendStreak(f);
+    const stats = document.createElement('div');
+    stats.className = 'mini-stats';
+    stats.append(
+      statCell('Today', fmtMin(todayMin)),
+      statCell(f.today.length === 1 ? 'Dot' : 'Dots', String(f.today.length)),
+      statCell('7 days', fmtMin(weekMin)),
+      statCell('Streak', `${streak} ${streak === 1 ? 'day' : 'days'}`),
+    );
+    card.appendChild(stats);
+
+    if (f.today.length) {
+      const dots = document.createElement('div');
+      dots.className = 'bubbles';
+      for (const x of f.today) {
+        const d = makeDot({ id: '', task: x.task, minutes: x.minutes, plannedMinutes: x.planned, completedAt: Date.parse(x.at), _hue: x.hue }, { small: true });
+        d.disabled = true;
+        dots.appendChild(d);
+      }
+      card.appendChild(dots);
+      const byTask = new Map();
+      for (const x of f.today) {
+        const v = byTask.get(x.task) || { name: x.task, color: hsl(x.hue), minutes: 0 };
+        v.minutes += x.minutes;
+        byTask.set(x.task, v);
+      }
+      const rows = [...byTask.values()].sort((a, b) => b.minutes - a.minutes);
+      const br = document.createElement('div');
+      br.className = 'breakdown';
+      rows.forEach((r) => br.appendChild(breakdownRow(r.name, r.color, r.minutes, rows[0].minutes)));
+      card.appendChild(br);
+    }
+
+    const max = Math.max(1, ...week.map((d) => byDay.get(d) || 0));
+    const bars = document.createElement('div');
+    bars.className = 'week-bars';
+    bars.setAttribute('aria-label', `Last 7 days: ${fmtMin(weekMin)}`);
+    week.forEach((d, i) => {
+      const m = byDay.get(d) || 0;
+      const col = document.createElement('div');
+      col.className = 'wb' + (m ? '' : ' zero') + (i === 6 ? ' today' : '');
+      col.title = `${new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}: ${fmtMin(m)}`;
+      const bar = document.createElement('span');
+      bar.style.height = `${Math.max(3, (m / max) * 100)}%`;
+      const lab = document.createElement('small');
+      lab.textContent = new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: 'narrow', timeZone: 'UTC' });
+      col.append(bar, lab);
+      bars.appendChild(col);
+    });
+    card.appendChild(bars);
+
+    const foot = document.createElement('div');
+    foot.className = 'friend-foot';
+    const back = shares.find((x) => x.role === 'owner' && x.email === f.email);
+    if (back && back.status === 'accepted') {
+      const m = document.createElement('span'); m.className = 'mutual'; m.textContent = '✓ You share with each other';
+      foot.appendChild(m);
+    } else if (back) {
+      const m = document.createElement('span'); m.className = 'muted-note';
+      m.textContent = back.mine ? 'Shared back · waiting for them' : 'They asked to see yours (see Requests)';
+      foot.appendChild(m);
+    } else {
+      foot.appendChild(miniBtn('Share mine back', 'primary', () => callShare('share_with', { friend_email: f.email },
+        (r) => (r === 'accepted' ? `${f.name} can now see your progress too.` : `Sent. ${f.name} will see it next time.`))));
+    }
+    const stop = document.createElement('button');
+    stop.className = 'link-btn tiny';
+    stop.textContent = 'Stop seeing';
+    stop.addEventListener('click', () => armConfirm(stop, 'Tap again to stop seeing', () =>
+      callShare('remove_share', { share_id: f.shareId }, `You no longer see ${f.name}'s progress.`)));
+    foot.appendChild(stop);
+    card.appendChild(foot);
+    return card;
+  }
+
+  function renderFriends() {
+    const guest = mode !== 'cloud';
+    el.friendsGuest.classList.toggle('hidden', !guest || !CLOUD_READY);
+    el.friendsBody.classList.toggle('hidden', guest);
+    if (guest) return;
+
+    // Requests: ones waiting for me first, then ones I sent
+    el.requestsList.innerHTML = '';
+    for (const x of incoming()) {
+      if (x.role === 'viewer') {
+        el.requestsList.appendChild(requestRow(x, 'wants to share their progress with you.', [
+          miniBtn('Accept', 'primary', () => callShare('respond_share', { share_id: x.id, accept: true }, `You can now see ${x.name || x.email}'s progress.`)),
+          miniBtn('Decline', 'ghost', () => callShare('respond_share', { share_id: x.id, accept: false }, 'Declined.')),
+        ]));
+      } else {
+        el.requestsList.appendChild(requestRow(x, 'wants to see your progress.', [
+          miniBtn('Allow', 'primary', () => callShare('respond_share', { share_id: x.id, accept: true }, `${x.name || x.email} can now see your progress.`)),
+          miniBtn('Decline', 'ghost', () => callShare('respond_share', { share_id: x.id, accept: false }, 'Declined.')),
+        ]));
+      }
+    }
+    for (const x of shares.filter((y) => y.status === 'pending' && y.mine && y.role === 'viewer')) {
+      el.requestsList.appendChild(requestRow(x, '· waiting for them to approve your request.', [
+        miniBtn('Cancel', 'ghost', () => callShare('remove_share', { share_id: x.id }, 'Request cancelled.')),
+      ]));
+    }
+    el.requestsCard.classList.toggle('hidden', !el.requestsList.children.length);
+
+    el.friendsList.innerHTML = '';
+    friends.forEach((f) => el.friendsList.appendChild(friendCard(f)));
+    el.friendsEmpty.classList.toggle('hidden', friends.length > 0);
+
+    el.viewersList.innerHTML = '';
+    for (const x of shares.filter((y) => y.role === 'owner' && (y.status === 'accepted' || y.mine))) {
+      if (x.status === 'accepted') {
+        el.viewersList.appendChild(requestRow(x, 'can see your progress.', [
+          miniBtn('Remove', 'ghost', function () {
+            armConfirm(this, 'Sure?', () => callShare('remove_share', { share_id: x.id }, `${x.name || x.email} can no longer see your progress.`));
+          }),
+        ]));
+      } else {
+        el.viewersList.appendChild(requestRow(x, '· invitation sent, waiting for them to accept.', [
+          miniBtn('Cancel', 'ghost', () => callShare('remove_share', { share_id: x.id }, 'Invitation cancelled.')),
+        ]));
+      }
+    }
+    el.viewersEmpty.classList.toggle('hidden', el.viewersList.children.length > 0);
+  }
+
+  el.friendForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const action = (e.submitter && e.submitter.dataset.action) || 'share';
+    const email = el.friendEmail.value.trim().toLowerCase();
+    el.friendError.classList.add('hidden');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      el.friendError.textContent = 'Enter a valid email address, like friend@gmail.com.';
+      el.friendError.classList.remove('hidden');
+      return;
+    }
+    const buttons = el.friendForm.querySelectorAll('button');
+    buttons.forEach((b) => { b.disabled = true; });
+    const result = action === 'share'
+      ? await callShare('share_with', { friend_email: email }, (r) => ({
+          accepted: `Done! ${email} can now see your progress.`,
+          already: `${email} can already see your progress.`,
+        }[r] || `Invitation sent. ${email} will see it next time they open Deepdots.`))
+      : await callShare('ask_to_see', { friend_email: email }, (r) => ({
+          accepted: `You can now see ${email}'s progress.`,
+          already: `You can already see ${email}'s progress.`,
+        }[r] || `Request sent. You'll see their progress once they approve.`));
+    buttons.forEach((b) => { b.disabled = false; });
+    if (result) el.friendEmail.value = '';
+  });
+
+  el.copyInvite.addEventListener('click', async () => {
+    const text = "I'm tracking my focus time on Deepdots. Join me, then we can see each other's progress: https://deepdots.netlify.app";
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Deepdots', text }); return; }
+      await navigator.clipboard.writeText(text);
+      toast('Invite message copied. Paste it in WhatsApp or email.');
+    } catch { /* share sheet closed */ }
+  });
+  el.friendsRefresh.addEventListener('click', () => loadFriends());
+  el.friendsSignIn.addEventListener('click', signInWithGoogle);
 
   // ---------- Other sheets ----------
   let sheetSession = null;
@@ -1860,6 +2196,7 @@
     if (document.hidden) return;
     onTick();
     if (mode === 'cloud' && Date.now() - lastSync > (timer ? 5000 : 30000)) sync();
+    if (mode === 'cloud') loadFriends({ quiet: true });
     else if (mode) renderAll();
   });
   window.addEventListener('online', () => { if (mode === 'cloud') sync(); });

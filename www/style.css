@@ -644,3 +644,54 @@ body { transition: background 0.2s, color 0.2s; }
 .version { margin-top: 10px !important; font-size: 0.75rem; }
 .danger-item em.armed { font-weight: 700; }
 .danger-item:has(em.armed) { background: var(--danger-bg); }
+
+/* ---------- v6: friends ---------- */
+.tabbar button { position: relative; }
+.tab-badge {
+  position: absolute; top: 2px; left: calc(50% + 6px);
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  background: var(--danger); color: #fff; font-size: 0.7rem; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.card-title { margin: 0 0 6px; font-size: 1.1rem; }
+.friend-form { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.friend-form .controls { margin-top: 2px; }
+.friend-form .btn { font-size: 0.95rem; padding: 13px 10px; }
+.invite-link { display: block; margin: 12px auto 0; }
+
+.request-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.request {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--card-2); border-radius: 14px; padding: 10px 12px;
+}
+.request .who { flex: 1; min-width: 0; font-size: 0.92rem; line-height: 1.35; }
+.request .who small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request .actions { display: flex; gap: 6px; flex: none; }
+.btn.mini { flex: none; padding: 8px 12px; font-size: 0.85rem; border-radius: 10px; }
+.avatar.small { width: 36px; height: 36px; font-size: 0.95rem; flex: none; }
+.avatar.mid { width: 44px; height: 44px; font-size: 1.1rem; flex: none; }
+
+.friend-card { background: var(--card); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--line); }
+.friend-head { display: flex; align-items: center; gap: 12px; }
+.friend-name { font-weight: 700; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friend-sub { color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friend-head > div { min-width: 0; flex: 1; }
+.live {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+  padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600;
+  background: var(--card-2); color: var(--muted);
+}
+.live.on { background: var(--save-bg); color: var(--save); }
+.live.on::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: blink 1.4s infinite; }
+@keyframes blink { 50% { opacity: 0.25; } }
+.friend-card .bubbles { gap: 6px; }
+.week-bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; height: 70px; }
+.week-bars .wb { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+.week-bars .wb span { width: 100%; max-width: 26px; border-radius: 5px 5px 2px 2px; background: var(--accent); min-height: 2px; opacity: 0.85; }
+.week-bars .wb.zero span { background: var(--line); }
+.week-bars .wb.today span { opacity: 1; }
+.week-bars small { color: var(--muted); font-size: 0.7rem; }
+.friend-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mutual { color: var(--save); font-size: 0.85rem; font-weight: 600; }
+.muted-note { color: var(--muted); font-size: 0.85rem; }
+@media (prefers-reduced-motion: reduce) { .live.on::before { animation: none; } }

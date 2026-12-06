@@ -152,6 +152,50 @@
       </div>
     </div>
 
+    <!-- FRIENDS TAB -->
+    <div id="friendsTab" class="tab hidden">
+      <div class="empty-card hidden" id="friendsGuest">
+        <p>Sign in with Google to share your progress with friends and see theirs.</p>
+        <button class="btn primary" id="friendsSignIn">Sign in with Google</button>
+      </div>
+
+      <div id="friendsBody">
+        <section class="card">
+          <h2 class="card-title">Add a friend</h2>
+          <p class="hint">Enter their Google (Gmail) address. Nothing is shared until the other person says yes.</p>
+          <form id="friendForm" class="friend-form" autocomplete="off" novalidate>
+            <input class="text-input" id="friendEmail" type="email" inputmode="email" placeholder="friend@gmail.com" autocapitalize="off" spellcheck="false">
+            <p class="form-error hidden" id="friendError"></p>
+            <div class="controls">
+              <button type="submit" class="btn primary" data-action="share">Share my progress</button>
+              <button type="submit" class="btn ghost" data-action="ask">Ask to see theirs</button>
+            </div>
+          </form>
+          <button class="link-btn tiny invite-link" id="copyInvite">Friend not on Deepdots yet? Send them an invite link</button>
+        </section>
+
+        <section class="card hidden" id="requestsCard">
+          <h2 class="card-title">Requests</h2>
+          <div class="request-list" id="requestsList"></div>
+        </section>
+
+        <div class="section-head list-head">
+          <h2 class="page-title">Friends' progress</h2>
+          <button class="icon-btn" id="friendsRefresh" aria-label="Refresh friends" title="Refresh">↻</button>
+        </div>
+        <div id="friendsList" class="task-list"></div>
+        <div class="empty-card hidden" id="friendsEmpty">
+          <p>When a friend shares their progress with you, it shows up here: their time today, live status and streak.</p>
+        </div>
+
+        <section class="card">
+          <h2 class="card-title">Who can see your progress</h2>
+          <div class="request-list" id="viewersList"></div>
+          <p class="empty hidden" id="viewersEmpty">Nobody yet. Use "Share my progress" above.</p>
+        </section>
+      </div>
+    </div>
+
     <!-- STATS TAB -->
     <div id="statsTab" class="tab hidden">
       <div class="seg" id="rangeSeg">
@@ -198,6 +242,11 @@
     <button data-tab="timer">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l2.5 2M9 2h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       Timer
+    </button>
+    <button data-tab="friends">
+      <span class="tab-badge hidden" id="friendsBadge"></span>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 13.6c2.6.2 4.5 2 4.5 4.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      Friends
     </button>
     <button data-tab="stats">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>

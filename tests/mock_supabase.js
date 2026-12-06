@@ -68,7 +68,38 @@
           async signOut() { localStorage.removeItem('__mocksigned'); listeners.forEach((cb) => cb('SIGNED_OUT', null)); return { error: null }; },
         },
         from: query,
-        async rpc(name) {
+        async rpc(name, args = {}) {
+          // Friends: the mock keeps my_shares()/friends_progress() results as fixtures.
+          const d = dbLoad();
+          d.mock_shares = d.mock_shares || [];
+          d.mock_friends = d.mock_friends || [];
+          d.rpc_calls = (d.rpc_calls || []).concat([{ name, args }]);
+          const done = (data) => { dbSave(d); return { data, error: null }; };
+          if (name === 'my_shares') return done(d.mock_shares);
+          if (name === 'friends_progress') return done(d.mock_friends);
+          if (name === 'claim_shares' || name === 'set_my_timezone') return done(null);
+          if (name === 'share_with' || name === 'ask_to_see') {
+            const email = String(args.friend_email || '').toLowerCase();
+            if (email === USER.email) return { data: null, error: { message: 'That is your own email address' } };
+            const role = name === 'share_with' ? 'owner' : 'viewer';
+            const other = d.mock_shares.find((x) => x.email === email && x.role === role);
+            if (other && other.status === 'accepted') return done('already');
+            if (other && !other.mine) { other.status = 'accepted'; return done('accepted'); }
+            const backAccepted = role === 'owner' && d.mock_shares.some((x) => x.email === email && x.role === 'viewer' && x.status === 'accepted');
+            d.mock_shares.push({ id: 'sh-' + Math.random().toString(36).slice(2), role, status: backAccepted ? 'accepted' : 'pending', requestedBy: role, mine: true, email, name: null, avatar: null });
+            return done(backAccepted ? 'accepted' : 'pending');
+          }
+          if (name === 'respond_share') {
+            const x = d.mock_shares.find((y) => y.id === args.share_id);
+            if (!x || x.mine) return { data: null, error: { message: 'Request not found' } };
+            if (args.accept) x.status = 'accepted'; else d.mock_shares = d.mock_shares.filter((y) => y !== x);
+            return done(null);
+          }
+          if (name === 'remove_share') {
+            d.mock_shares = d.mock_shares.filter((y) => y.id !== args.share_id);
+            d.mock_friends = d.mock_friends.filter((f) => f.shareId !== args.share_id);
+            return done(null);
+          }
           if (name === 'delete_my_account') {
             dbSave({});
             localStorage.setItem('__accountDeleted', '1');
