@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1420">
   <title>Deepdots: turn focused hours into dots</title>
-  <meta name="description" content="Deepdots is a free focus timer for anything: studies, work, skills or hobbies. Create tasks, set goals in hours, and watch every focused session become a dot.">
+  <meta name="description" content="Deepdots is a free focus timer for anything: studies, work, skills or hobbies. Create tasks, set goals in hours, watch every focused session become a dot, and share your progress with friends.">
   <meta property="og:title" content="Deepdots: turn focused hours into dots">
   <meta property="og:description" content="A focus timer for anything you care about, with tasks, goals and progress. Free during beta.">
   <meta property="og:image" content="https://deepdots.netlify.app/icons/icon-512.png">
@@ -21,6 +21,7 @@
     <a class="brand" href="./"><img src="icons/icon.svg" alt="" width="32" height="32"> Deepdots</a>
     <nav class="nav-links">
       <a href="#features">Features</a>
+      <a href="#friends">Friends</a>
       <a href="#how">How it works</a>
       <button class="theme-toggle" type="button" aria-label="Switch light or dark theme"></button>
       <a class="btn btn-small js-open" href="app.html">Open app</a>
@@ -33,7 +34,7 @@
       <div class="hero-copy">
         <p class="eyebrow">A focus timer for anything you care about</p>
         <h1>Turn focused hours<br>into <span class="grad">dots</span>.</h1>
-        <p class="lead">Studying for an exam, learning to code, practising guitar, building your business: whatever you want to get better at, give it a task and a goal. Start the timer, stay focused, and every session becomes a <strong>dot</strong>. Watch the dots add up to real progress.</p>
+        <p class="lead">Studying for an exam, learning to code, practising guitar, building your business: whatever you want to get better at, give it a task and a goal. Start the timer, stay focused, and every session becomes a <strong>dot</strong>. Watch the dots add up to real progress, and share it with friends who keep you on track.</p>
         <div class="cta-row">
           <a class="btn btn-primary js-open js-start" href="app.html">Start free with Google</a>
           <a class="btn btn-ghost" href="app.html?guest=1">Try without an account</a>
@@ -102,8 +103,42 @@
         <article class="feature">
           <div class="f-icon">🔒</div>
           <h3>Private by design</h3>
-          <p>Your data belongs to your account only. No ads, and we never sell your data.</p>
+          <p>Your data belongs to your account. Friends see only what you approve, and you can stop sharing anytime. No ads, and we never sell your data.</p>
         </article>
+      </div>
+    </section>
+
+    <!-- Friends -->
+    <section class="section friends-section" id="friends">
+      <div class="friends-copy">
+        <p class="eyebrow">New · Study with friends</p>
+        <h2>Stay accountable together</h2>
+        <p class="lead">Add a friend by their Gmail and share your progress, or ask to see theirs. Study buddies, classmates, a coach or a parent: they see how much you did today and whether you're focusing right now, so you both keep going.</p>
+        <ul class="ticks">
+          <li><strong>Live status:</strong> "Focusing on Physics · 12 min left"</li>
+          <li><strong>Today at a glance:</strong> total time, dots and time per task</li>
+          <li><strong>Last 7 days and streak</strong>, to cheer each other on</li>
+          <li><strong>You're in control:</strong> nothing is shared until you say yes, and you can stop anytime</li>
+        </ul>
+      </div>
+      <div class="friend-preview" aria-hidden="true">
+        <div class="fp-head">
+          <span class="fp-avatar">R</span>
+          <div><b>Riya</b><small>riya@gmail.com</small></div>
+        </div>
+        <span class="fp-live">Focusing on Physics · 12 min left</span>
+        <div class="fp-stats">
+          <div><b>1h 35m</b><small>Today</small></div>
+          <div><b>4</b><small>Dots</small></div>
+          <div><b>9h 10m</b><small>7 days</small></div>
+          <div><b>6 days</b><small>Streak</small></div>
+        </div>
+        <div class="fp-row"><i style="background:hsl(210 70% 62%)"></i><span>Physics</span><em><s style="width:100%;background:hsl(210 70% 62%)"></s></em><small>1h 10m</small></div>
+        <div class="fp-row"><i style="background:hsl(150 60% 58%)"></i><span>Maths</span><em><s style="width:36%;background:hsl(150 60% 58%)"></s></em><small>25 min</small></div>
+        <div class="fp-week">
+          <span style="--h:55%"></span><span style="--h:80%"></span><span style="--h:40%"></span><span style="--h:95%"></span><span style="--h:60%"></span><span style="--h:70%"></span><span style="--h:100%"></span>
+        </div>
+        <div class="fp-foot">✓ You share with each other</div>
       </div>
     </section>
 
@@ -113,7 +148,7 @@
       <ol class="steps">
         <li><span class="num">1</span><h3>Create a task</h3><p>Anything you want to spend time on. Add a goal in hours if you like.</p></li>
         <li><span class="num">2</span><h3>Start the timer</h3><p>Focus until the alarm rings. Restart with one tap.</p></li>
-        <li><span class="num">3</span><h3>Collect dots</h3><p>Watch your hours and progress grow, day after day.</p></li>
+        <li><span class="num">3</span><h3>Collect dots</h3><p>Watch your hours grow, and share your progress with friends if you like.</p></li>
       </ol>
     </section>
 
