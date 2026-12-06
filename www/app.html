@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0f1420">
   <meta name="description" content="Deepdots: a study and work timer. Create tasks, set targets, and turn every focused session into a dot.">
   <title>Deepdots</title>
+  <script src="theme.js"></script>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -19,6 +20,7 @@
 
   <!-- Login -->
   <div class="center-view hidden" id="authView">
+    <button class="icon-btn theme-toggle corner" type="button" aria-label="Switch light or dark theme"></button>
     <div class="auth-card">
       <a href="./"><img src="icons/icon.svg" alt="Deepdots home" class="logo"></a>
       <h1>Deepdots</h1>
@@ -40,7 +42,10 @@
         <h1>Deepdots</h1>
         <p class="sub" id="todayLabel"></p>
       </div>
-      <button class="account-btn" id="accountBtn" aria-label="Account"></button>
+      <div class="top-actions">
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch light or dark theme"></button>
+        <button class="account-btn" id="accountBtn" aria-label="Account"></button>
+      </div>
     </header>
 
     <div class="banner hidden" id="guestBanner">
@@ -49,77 +54,102 @@
     </div>
     <div class="sync-note hidden" id="syncNote"></div>
 
-    <!-- TIMER TAB -->
-    <div id="timerTab" class="tab">
-      <section class="card timer-card">
-        <div class="field-label">Task</div>
-        <div class="chips" id="taskChips"></div>
-
-        <div class="task-progress hidden" id="taskCard"></div>
-
-        <div class="field-label">Duration</div>
-        <div class="chips" id="durationChips">
-          <button class="chip" data-min="10">10m</button>
-          <button class="chip" data-min="15">15m</button>
-          <button class="chip" data-min="20">20m</button>
-          <button class="chip" data-min="25">25m</button>
-          <button class="chip" data-min="45">45m</button>
-          <button class="chip" data-min="60">60m</button>
-          <label class="custom">
-            <input id="customMin" type="number" min="1" max="240" inputmode="numeric" placeholder="Custom">
-            <span>min</span>
-          </label>
-        </div>
-
-        <div class="ring-wrap">
-          <svg class="ring" viewBox="0 0 220 220" aria-hidden="true">
-            <circle class="ring-bg" cx="110" cy="110" r="96"></circle>
-            <circle class="ring-fg" id="ringFg" cx="110" cy="110" r="96"></circle>
-          </svg>
-          <div class="ring-center">
-            <div class="time" id="timeText">25:00</div>
-            <div class="ring-task" id="ringTask">Ready</div>
-          </div>
-        </div>
-
-        <div class="controls">
-          <button id="startBtn" class="btn primary">Start</button>
-          <button id="resetBtn" class="btn ghost">Reset</button>
-        </div>
-      </section>
-
+    <!-- TASKS TAB (opens first) -->
+    <div id="tasksTab" class="tab">
       <section class="card">
         <div class="section-head">
           <h2>Today</h2>
           <div class="total" id="todayTotal">0 min</div>
         </div>
         <div class="bubbles" id="todayBubbles"></div>
-        <p class="empty" id="todayEmpty">Finish a session and your first dot appears here.</p>
-        <div class="breakdown" id="todayBreakdown"></div>
+        <p class="empty" id="todayEmpty">Pick a task below and finish a session to collect your first dot.</p>
       </section>
 
-      <section class="card">
-        <div class="section-head">
-          <h2>Earlier</h2>
-          <div class="total" id="weekTotal"></div>
-        </div>
-        <div id="history"></div>
-        <p class="empty" id="historyEmpty">Past days will show up here.</p>
-      </section>
-    </div>
-
-    <!-- TASKS TAB -->
-    <div id="tasksTab" class="tab hidden">
-      <div class="section-head">
+      <div class="section-head list-head">
         <h2 class="page-title">Your tasks</h2>
         <button class="btn primary small" id="newTaskBtn">+ New task</button>
       </div>
       <div id="taskList" class="task-list"></div>
-      <p class="empty hidden" id="taskListEmpty">No tasks yet. Create one, for example "Python" or "Deep Learning".</p>
+      <div class="empty-card hidden" id="taskListEmpty">
+        <p>No tasks yet. Create one, for example <strong>Python</strong> or <strong>Deep Learning</strong>, then tap it to start the timer.</p>
+        <button class="btn primary" id="emptyNewTask">+ Create your first task</button>
+      </div>
       <details class="archived hidden" id="archivedBox">
         <summary id="archivedSummary">Archived</summary>
         <div id="archivedList"></div>
       </details>
+    </div>
+
+    <!-- TIMER TAB: the selected task's page -->
+    <div id="timerTab" class="tab hidden">
+      <div class="empty-card hidden" id="timerEmpty">
+        <p>Choose a task to start the timer.</p>
+        <button class="btn primary" id="goTasksBtn">Go to tasks</button>
+      </div>
+
+      <div id="timerBody">
+        <div class="task-header">
+          <button class="link-btn back-btn" id="backBtn">‹ All tasks</button>
+          <div class="task-title"><span class="dot big-dot" id="tvDot"></span><h2 id="tvName"></h2></div>
+          <button class="icon-btn" id="tvEdit" aria-label="Edit task" title="Edit task">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+
+        <section class="card timer-card">
+          <div class="task-progress hidden" id="taskCard"></div>
+
+          <div class="field-label">Duration</div>
+          <div class="chips" id="durationChips">
+            <button class="chip" data-min="10">10m</button>
+            <button class="chip" data-min="15">15m</button>
+            <button class="chip" data-min="20">20m</button>
+            <button class="chip" data-min="25">25m</button>
+            <button class="chip" data-min="45">45m</button>
+            <button class="chip" data-min="60">60m</button>
+            <label class="custom">
+              <input id="customMin" type="number" min="1" max="240" inputmode="numeric" placeholder="Custom">
+              <span>min</span>
+            </label>
+          </div>
+
+          <div class="ring-wrap">
+            <svg class="ring" viewBox="0 0 220 220" aria-hidden="true">
+              <circle class="ring-bg" cx="110" cy="110" r="96"></circle>
+              <circle class="ring-fg" id="ringFg" cx="110" cy="110" r="96"></circle>
+            </svg>
+            <div class="ring-center">
+              <div class="time" id="timeText">25:00</div>
+              <div class="ring-task" id="ringTask">Ready</div>
+            </div>
+          </div>
+
+          <div class="controls">
+            <button id="startBtn" class="btn primary">Start</button>
+            <button id="stopBtn" class="btn save hidden">■ Stop &amp; save</button>
+          </div>
+          <button id="resetBtn" class="link-btn discard-btn hidden">Discard this session</button>
+        </section>
+
+        <section class="card">
+          <div class="mini-stats" id="tvStats"></div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <h2>Today in <span id="tvTodayName"></span></h2>
+            <div class="total" id="tvTodayTotal"></div>
+          </div>
+          <div class="bubbles" id="tvTodayDots"></div>
+          <p class="empty" id="tvTodayEmpty">No dots for this task yet today.</p>
+        </section>
+
+        <section class="card">
+          <div class="section-head"><h2>Recent days</h2></div>
+          <div id="tvHistory"></div>
+          <p class="empty" id="tvHistoryEmpty">Earlier sessions of this task will show up here.</p>
+        </section>
+      </div>
     </div>
 
     <!-- STATS TAB -->
@@ -148,17 +178,26 @@
         <div class="breakdown" id="taskStats"></div>
         <p class="empty hidden" id="taskStatsEmpty">No sessions in this period yet.</p>
       </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>All dots, earlier days</h2>
+          <div class="total" id="weekTotal"></div>
+        </div>
+        <div id="history"></div>
+        <p class="empty" id="historyEmpty">Past days will show up here.</p>
+      </section>
     </div>
   </main>
 
   <nav class="tabbar hidden" id="tabbar">
-    <button data-tab="timer" class="active">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l2.5 2M9 2h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      Timer
-    </button>
-    <button data-tab="tasks">
+    <button data-tab="tasks" class="active">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.6" fill="currentColor"/><circle cx="4.5" cy="12" r="1.6" fill="currentColor"/><circle cx="4.5" cy="18" r="1.6" fill="currentColor"/></svg>
       Tasks
+    </button>
+    <button data-tab="timer">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l2.5 2M9 2h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      Timer
     </button>
     <button data-tab="stats">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
@@ -173,19 +212,12 @@
       <label class="field-label" for="taskName">Name</label>
       <input class="text-input" id="taskName" maxlength="40" placeholder="e.g. Python, Deep Learning" required>
 
-      <label class="check-row">
-        <input type="checkbox" id="targetOn">
-        <span>Set a target</span>
-      </label>
-      <div class="target-fields hidden" id="targetFields">
-        <input class="text-input num" id="targetHours" type="number" min="0.25" max="10000" step="0.25" inputmode="decimal" value="2">
+      <label class="field-label" for="targetHours">Target (optional)</label>
+      <div class="target-fields">
+        <input class="text-input num" id="targetHours" type="number" min="0.5" max="10000" step="0.5" inputmode="decimal" placeholder="e.g. 50">
         <span>hours</span>
-        <select class="text-input" id="targetPeriod">
-          <option value="day">per day</option>
-          <option value="week" selected>per week</option>
-          <option value="total">in total</option>
-        </select>
       </div>
+      <p class="hint">Total hours you want to put into this task. Leave empty for no target.</p>
 
       <div class="task-summary hidden" id="taskSheetSummary"></div>
       <p class="form-error hidden" id="taskFormError"></p>
@@ -194,16 +226,20 @@
         <button type="submit" class="btn primary" id="taskSave">Save</button>
         <button type="button" class="btn ghost" id="taskCancel">Cancel</button>
       </div>
-      <button type="button" class="link-btn danger-link hidden" id="taskArchive">Archive task</button>
+      <div class="sheet-links hidden" id="taskDangerZone">
+        <button type="button" class="link-btn" id="taskArchive">Archive</button>
+        <button type="button" class="link-btn danger-link" id="taskDelete">Delete task</button>
+      </div>
     </form>
   </div>
 
-  <!-- Time's up (alarm) sheet -->
+  <!-- Session end sheet (Time's up / Saved) -->
   <div class="sheet-backdrop hidden" id="alarmSheet">
     <div class="sheet alarm" role="alertdialog" aria-modal="true" aria-labelledby="alarmTitle">
       <div class="alarm-icon" id="alarmIcon">⏰</div>
       <h3 id="alarmTitle">Time's up!</h3>
-      <p id="alarmText"></p>
+      <p class="alarm-sub" id="alarmText"></p>
+      <p class="motivation" id="alarmMotivation"></p>
       <div class="task-progress" id="alarmProgress"></div>
       <div class="controls">
         <button class="btn primary" id="alarmRestart">↻ Restart</button>
@@ -215,7 +251,7 @@
   <!-- Dot details sheet -->
   <div class="sheet-backdrop hidden" id="sheet">
     <div class="sheet" role="dialog" aria-modal="true">
-      <div class="sheet-dot" id="sheetDot"></div>
+      <div class="sheet-dot bubble" id="sheetDot"></div>
       <h3 id="sheetTitle"></h3>
       <p id="sheetMeta"></p>
       <div class="controls">
@@ -242,6 +278,7 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="config.js"></script>
+  <script src="messages.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="app.js"></script>
 </body>

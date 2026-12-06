@@ -3,15 +3,16 @@
 A simple study and work timer, built as a SaaS. Set a duration (for example 20 minutes) and press **Start**. When the timer finishes, a **dot** appears in the *Today* section. Sign in with Google and your dots sync across all your devices, with stats on where your time goes.
 
 ## Features
-- **Landing page** at `/`. The app itself lives at `/app.html`.
-- **Google sign-in** (Supabase Auth). There is also a guest mode for trying the app without an account; guest data moves into the account on sign-in.
-- **Tasks** such as "Python" or "Deep Learning", each with an optional **target**: hours per day, per week, or in total, with a **progress bar**.
-- **Per-task summary:** time today, this week and all time, plus the number of dots.
-- **Timer** with presets or a custom length, pause/resume, and it survives a refresh.
-- **Alarm:** rings for up to 60 s when time is up. It's scheduled in advance, so it's on time even in a background tab. A **"Time's up" sheet** offers **one-click Restart** or Done.
-- **Dots:** one per finished session. Size depends on minutes, color depends on the task.
-- **Stats tab:** totals, daily average, streak, best day, a daily chart, and a by-task breakdown.
-- **Cloud sync** with an offline queue; **Row Level Security**, so each user sees only their own data.
+- **Landing page** at `/`. The app itself lives at `/app.html`. Both have a **light / dark theme** toggle (☀️/🌙), saved per device and following the system setting by default.
+- **Google sign-in** (Supabase Auth). There is also a guest mode; guest data moves into the account on sign-in.
+- **Tasks first:** the app opens on **Tasks**, with today's dots and your task cards. Tap a task to open **its timer page**, showing only that task's progress, stats, today's dots and recent days.
+- **Targets** are a number of hours (for example 50 hours of Python), with a **progress bar** and "time to go".
+- **Timer:** presets or custom length; **Pause/Resume**; **■ Stop & save** keeps the minutes done when you need to leave early; **Discard** (tap twice) throws a session away.
+- **Partial dots:** a session stopped early is filled in proportion (10 of 20 min = half-filled dot).
+- **Alarm** rings for up to 60 s when time is up. It's pre-scheduled, so it's on time in a background tab. A **Time's up** sheet shows a **motivational message** (150 messages in `messages.js`, with no repeats among the last 50) and offers **one-click Restart**.
+- **Edit / archive / delete tasks.** Delete removes the task and its dots, after tapping twice to confirm.
+- **Stats tab:** totals, daily average, streak, best day, a daily chart, a by-task breakdown, and all earlier dots.
+- **Cloud sync** with an offline queue; **Row Level Security** keeps each user's data private.
 - **Installable PWA**, ready for Android with Capacitor.
 
 ## Project structure
@@ -33,7 +34,7 @@ time_tracker/
 
 ### 1. Create the Supabase project
 1. Sign up at https://supabase.com and click **New project**. Pick the region closest to your users (Mumbai for India).
-2. Open **SQL Editor → New query**, paste the contents of `supabase/schema.sql`, and click **Run**. (On an existing database from before tasks were added, run `supabase/migration_002_tasks.sql` instead.)
+2. Open **SQL Editor → New query**, paste the contents of `supabase/schema.sql`, and click **Run**. (Upgrading an existing database? Run the `supabase/migration_00*.sql` files you haven't run yet, in order.)
 3. Go to **Project Settings → API** and copy the **Project URL** and the **anon public** key into `www/config.js`.
    (The anon key is meant to be public; the security rules protect the data. Never put the `service_role` key in the app.)
 

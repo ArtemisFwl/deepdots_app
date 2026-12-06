@@ -1,6 +1,6 @@
 // Offline cache for the app shell. Bump VERSION when you change files.
-const VERSION = 'deepdots-v6';
-const FILES = ['./', 'index.html', 'app.html', 'style.css', 'landing.css', 'app.js', 'config.js', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'deepdots-v7';
+const FILES = ['./', 'index.html', 'app.html', 'style.css', 'landing.css', 'app.js', 'messages.js', 'theme.js', 'config.js', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const CDN = 'https://cdn.jsdelivr.net/';
 
 self.addEventListener('install', (e) => {
