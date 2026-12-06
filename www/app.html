@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1420">
-  <meta name="description" content="Deepdots: a study and work timer. Create tasks, set targets, and turn every focused session into a dot.">
+  <meta name="description" content="Deepdots: a focus timer for anything. Create tasks, set targets, and turn every focused session into a dot.">
   <title>Deepdots</title>
   <script src="theme.js"></script>
   <link rel="manifest" href="manifest.json">
@@ -71,7 +71,7 @@
       </div>
       <div id="taskList" class="task-list"></div>
       <div class="empty-card hidden" id="taskListEmpty">
-        <p>No tasks yet. Create one, for example <strong>Python</strong> or <strong>Deep Learning</strong>, then tap it to start the timer.</p>
+        <p>No tasks yet. Create one for anything you want to spend time on, like <strong>Exam prep</strong>, <strong>Coding</strong> or <strong>Guitar</strong>, then tap it to start the timer.</p>
         <button class="btn primary" id="emptyNewTask">+ Create your first task</button>
       </div>
       <details class="archived hidden" id="archivedBox">
@@ -210,7 +210,7 @@
     <form class="sheet left" id="taskForm" role="dialog" aria-modal="true" autocomplete="off">
       <h3 id="taskSheetTitle">New task</h3>
       <label class="field-label" for="taskName">Name</label>
-      <input class="text-input" id="taskName" maxlength="40" placeholder="e.g. Python, Deep Learning" required>
+      <input class="text-input" id="taskName" maxlength="40" placeholder="e.g. Exam prep, Coding, Guitar" required>
 
       <label class="field-label" for="targetHours">Target (optional)</label>
       <div class="target-fields">
