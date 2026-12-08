@@ -56,15 +56,6 @@
 
     <!-- TASKS TAB (opens first) -->
     <div id="tasksTab" class="tab">
-      <section class="card">
-        <div class="section-head">
-          <h2>Today</h2>
-          <div class="total" id="todayTotal">0 min</div>
-        </div>
-        <div class="bubbles" id="todayBubbles"></div>
-        <p class="empty" id="todayEmpty">Pick a task below and finish a session to collect your first dot.</p>
-      </section>
-
       <div class="section-head list-head">
         <h2 class="page-title">Your tasks</h2>
         <button class="btn primary small" id="newTaskBtn">+ New task</button>
@@ -131,7 +122,7 @@
           <button id="resetBtn" class="link-btn discard-btn hidden">Discard this session</button>
           <div class="session-notes hidden" id="sessionNotes">
             <div class="session-notes-head">
-              <span>Notes this session</span>
+              <span id="sessionNotesLabel">Notes this session</span>
               <button class="btn ghost mini" id="addTimerNote">📝 Add note</button>
             </div>
             <div class="note-list" id="sessionNoteList"></div>
@@ -152,9 +143,12 @@
         </section>
 
         <section class="card">
-          <div class="section-head"><h2>Recent days</h2></div>
-          <div id="tvHistory"></div>
-          <p class="empty" id="tvHistoryEmpty">Earlier sessions of this task will show up here.</p>
+          <div class="section-head">
+            <h2>Total dots</h2>
+            <div class="total" id="tvAllTotal"></div>
+          </div>
+          <div class="bubbles all-dots" id="tvHistory"></div>
+          <p class="empty" id="tvHistoryEmpty">Every dot of this task will collect here.</p>
         </section>
       </div>
     </div>

@@ -42,7 +42,7 @@
       })
     : null;
 
-  const APP_VERSION = '1.7.0';
+  const APP_VERSION = '1.8.0';
 
   // ---------- Error reporting ----------
   // Short reports go to the client_errors table (insert-only; readable only in the
@@ -127,7 +127,7 @@
     'newTaskBtn', 'emptyNewTask', 'taskList', 'taskListEmpty', 'archivedBox', 'archivedSummary', 'archivedList',
     'timerEmpty', 'goTasksBtn', 'timerBody', 'backBtn', 'tvDot', 'tvName', 'tvEdit',
     'taskCard', 'durationChips', 'customMin', 'ringFg', 'timeText', 'ringTask', 'startBtn', 'stopBtn', 'resetBtn',
-    'tvStats', 'tvTodayName', 'tvTodayTotal', 'tvTodayDots', 'tvTodayEmpty', 'tvHistory', 'tvHistoryEmpty',
+    'tvStats', 'tvTodayName', 'tvTodayTotal', 'tvTodayDots', 'tvTodayEmpty', 'tvHistory', 'tvHistoryEmpty', 'tvAllTotal', 'sessionNotesLabel',
     'rangeSeg', 'stTotal', 'stAvg', 'stStreak', 'stBest', 'stBubbles', 'dayChart', 'chartTip', 'taskStats', 'taskStatsEmpty',
     'history', 'historyEmpty', 'weekTotal',
     'taskSheet', 'taskForm', 'taskSheetTitle', 'taskName', 'targetHours',
@@ -1022,7 +1022,16 @@
     unlockAudio();
     if (NATIVE) ensureNativeAlarmPermissions();
     const durationMs = minutes * 60000;
-    setTimer({ id: newId(), status: 'running', taskId: task.id, taskName: task.name, durationMs, endAt: Date.now() + durationMs });
+    // Notes written before starting were saved under prefs.nextSessionId; use it as this session's id
+    const id = prefs.nextSessionId || newId();
+    if (prefs.nextSessionId) {
+      for (const n of notesOfSession(id)) {
+        if (n.taskId !== task.id) putNoteQuiet({ ...n, taskId: task.id, taskName: task.name });
+      }
+      delete prefs.nextSessionId;
+      save(KEY_PREFS, prefs);
+    }
+    setTimer({ id, status: 'running', taskId: task.id, taskName: task.name, durationMs, endAt: Date.now() + durationMs });
     scheduleAlarm(timer.endAt);
     askNotifyPermission();
     renderTimer();
@@ -1183,12 +1192,11 @@
   el.alarmDone.addEventListener('click', closeEndSheet);
 
   // ---------- Dots ----------
+  const DOT_SIZE = 34;
   function makeDot(s, { small = false, pop = false } = {}) {
     const b = document.createElement('button');
     const planned = s.plannedMinutes || s.minutes;
-    const size = small
-      ? Math.max(26, Math.min(56, 22 + planned * 0.6))
-      : Math.max(40, Math.min(96, 30 + planned * 1.1));
+    const size = DOT_SIZE; // every dot is the same size; a partly done session shows as a partly filled dot
     const hue = s._hue !== undefined ? s._hue : hueOfSession(s);
     const frac = Math.min(1, s.minutes / planned);
     b.className = 'bubble' + (small ? ' small' : '') + (pop ? ' pop' : '') + (frac < 1 ? ' partial' : '');
@@ -1252,7 +1260,6 @@
     const n = sessionsOf(task).length;
     return [
       statCell('Today', fmtMin(minutesForTask(task, 'day'))),
-      statCell('This week', fmtMin(minutesForTask(task, 'week'))),
       statCell('All time', fmtMin(minutesForTask(task, 'total'))),
       statCell(n === 1 ? 'Dot' : 'Dots', String(n)),
     ];
@@ -1260,6 +1267,7 @@
 
   // ---------- Render: tasks tab ----------
   function renderToday(newSessionId) {
+    if (!el.todayBubbles) return; // the Today card was removed from the Tasks page
     const todayK = dayKey(Date.now());
     const today = sessions.filter((s) => dayKey(s.completedAt) === todayK);
     const totalMin = today.reduce((a, s) => a + s.minutes, 0);
@@ -1439,8 +1447,13 @@
     today.forEach((s) => el.tvTodayDots.appendChild(makeDot(s, { pop: s.id === newSessionId })));
     el.tvTodayEmpty.classList.toggle('hidden', today.length > 0);
 
-    const n = historyDays(list, el.tvHistory, { limit: 14 });
-    el.tvHistoryEmpty.classList.toggle('hidden', n > 0);
+    // Total dots: every dot of this task, newest first (the box shows 3 rows, then scrolls)
+    el.tvHistory.innerHTML = '';
+    [...list].sort((a, b) => b.completedAt - a.completedAt)
+      .forEach((s) => el.tvHistory.appendChild(makeDot(s, { pop: s.id === newSessionId })));
+    el.tvHistory.scrollTop = 0;
+    el.tvAllTotal.textContent = list.length ? `${list.length} · ${fmtMin(list.reduce((a, s) => a + s.minutes, 0))}` : '';
+    el.tvHistoryEmpty.classList.toggle('hidden', list.length > 0);
   }
 
   // ---------- Task sheet (create / edit) ----------
@@ -2197,6 +2210,13 @@
   function taskOfNote(n) { return (n.taskId && taskById(n.taskId)) || taskByName(n.taskName || '') || null; }
   function hueOfNote(n) { const t = taskOfNote(n); return t ? t.hue : hueFromName(n.taskName || ''); }
 
+  function putNoteQuiet(n) {
+    n.updatedAt = Date.now();
+    const i = notes.findIndex((x) => x.id === n.id);
+    if (i >= 0) notes[i] = n; else notes.push(n);
+    if (mode === 'cloud') pending.noteUpserts[n.id] = n;
+    persist();
+  }
   function putNote(n) {
     n.updatedAt = Date.now();
     const i = notes.findIndex((x) => x.id === n.id);
@@ -2246,6 +2266,7 @@
       info.className = 'note-dot-info';
       if (s) info.textContent = `· ${s.minutes}${s.plannedMinutes && s.minutes < s.plannedMinutes ? ` of ${s.plannedMinutes}` : ''} min session`;
       else if (timer && n.sessionId === timer.id) info.textContent = '· session in progress';
+      else if (n.sessionId && n.sessionId === prefs.nextSessionId) info.textContent = '· for your next session';
       if (info.textContent) top.appendChild(info);
     }
     if (n.private) {
@@ -2339,9 +2360,16 @@
 
   // Add a note while the timer runs
   el.addTimerNote.addEventListener('click', () => {
-    if (!timer) return;
-    openNoteSheet(null, { sessionId: timer.id, taskId: timer.taskId, taskName: timer.taskName });
+    if (timer) { openNoteSheet(null, { sessionId: timer.id, taskId: timer.taskId, taskName: timer.taskName }); return; }
+    const task = taskById(prefs.taskId);
+    if (!task) return;
+    openNoteSheet(null, { sessionId: nextSessionId(), taskId: task.id, taskName: task.name });
   });
+  // Before the timer starts, notes go to the session that starts next
+  function nextSessionId() {
+    if (!prefs.nextSessionId) { prefs.nextSessionId = newId(); save(KEY_PREFS, prefs); }
+    return prefs.nextSessionId;
+  }
   // Add a note to a dot (now or later)
   el.sheetAddNote.addEventListener('click', () => {
     if (!sheetSession) return;
@@ -2357,11 +2385,14 @@
 
   let lastSessionNotesSig = '';
   function renderSessionNotes() {
-    const show = !!timer && activeTab === 'timer';
+    const idleTask = !timer && taskById(prefs.taskId);
+    const show = activeTab === 'timer' && (!!timer || !!idleTask);
     el.sessionNotes.classList.toggle('hidden', !show);
     if (!show) { lastSessionNotesSig = ''; return; }
-    const list = notesOfSession(timer.id);
-    const sig = timer.id + '|' + list.map((n) => n.id + n.updatedAt + (n.private ? 'p' : '')).join(',');
+    const sid = timer ? timer.id : (prefs.nextSessionId || '');
+    el.sessionNotesLabel.textContent = timer ? 'Notes this session' : 'Notes for your next session';
+    const list = notesOfSession(sid);
+    const sig = sid + '|' + list.map((n) => n.id + n.updatedAt + (n.private ? 'p' : '')).join(',');
     if (sig === lastSessionNotesSig) return; // the timer re-renders 4×/second; only rebuild on change
     lastSessionNotesSig = sig;
     el.sessionNoteList.innerHTML = '';

@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION when you change files.
-const VERSION = 'deepdots-v13';
+const VERSION = 'deepdots-v14';
 const FILES = ['./', 'index.html', 'app.html', 'style.css', 'landing.css', 'app.js', 'messages.js', 'theme.js', 'vendor/supabase.js', 'config.js', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const CDN = 'https://cdn.jsdelivr.net/';
 
